@@ -30,6 +30,11 @@ var (
 	//_ resource.ResourceWithConfigValidators = &businessUnitResource{}
 )
 
+const (
+	errImportingBusinessUnit = "Error importing business unit"
+	errReadingBusinessUnit   = "Error reading business unit"
+)
+
 type businessUnitResource struct {
 	apiClient *api_client.APIClient
 }
@@ -106,21 +111,21 @@ func (r *businessUnitResource) ImportState(ctx context.Context, req resource.Imp
 	businessUnit, err := r.apiClient.GetBusinessUnit(businessUnitId)
 	if err != nil {
 		resp.Diagnostics.AddError(
-			"Error importing business unit",
+			errImportingBusinessUnit,
 			fmt.Sprintf("Could not get business unit with ID %s: %v", businessUnitId, err),
 		)
 		return
 	}
 	if businessUnit == nil {
 		resp.Diagnostics.AddError(
-			"Error importing business unit",
+			errImportingBusinessUnit,
 			fmt.Sprintf("Business unit with ID %s does not exist", businessUnitId),
 		)
 		return
 	}
 
 	if isGroup(businessUnit) {
-		resp.Diagnostics.AddError("Error importing business unit", groupMessage(businessUnitId))
+		resp.Diagnostics.AddError(errImportingBusinessUnit, groupMessage(businessUnitId))
 		return
 	}
 
@@ -405,7 +410,7 @@ func setGlobalFilterFromResponse(plan *businessUnitResourceModel, instance *api_
 		plan.GlobalFilter = types.BoolValue(*instance.GlobalFilter)
 	} else if plan.GlobalFilter.IsUnknown() {
 		diags.AddError(
-			"Error reading business unit",
+			errReadingBusinessUnit,
 			fmt.Sprintf("Business unit ID %s did not report global_filter", instance.ID),
 		)
 	}
@@ -454,7 +459,7 @@ func (r *businessUnitResource) Read(ctx context.Context, req resource.ReadReques
 	instance, err := r.apiClient.GetBusinessUnit(state.ID.ValueString())
 	if err != nil {
 		resp.Diagnostics.AddError(
-			"Error reading business unit",
+			errReadingBusinessUnit,
 			fmt.Sprintf("Could not read business unit ID %s: %s", state.ID.ValueString(), err.Error()),
 		)
 		return
@@ -466,7 +471,7 @@ func (r *businessUnitResource) Read(ctx context.Context, req resource.ReadReques
 	}
 
 	if isGroup(instance) {
-		resp.Diagnostics.AddError("Error reading business unit", groupMessage(state.ID.ValueString()))
+		resp.Diagnostics.AddError(errReadingBusinessUnit, groupMessage(state.ID.ValueString()))
 		return
 	}
 

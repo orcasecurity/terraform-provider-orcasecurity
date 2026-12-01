@@ -154,7 +154,7 @@ func (r *businessUnitGroupResource) Create(ctx context.Context, req resource.Cre
 
 	created, err := createrecovery.Run(ctx, r.apiClient.BusinessUnitGroupCreateOp(data), &resp.Diagnostics)
 	if err != nil {
-		resp.Diagnostics.AddError("Error creating business unit group", "Could not create business unit group: "+err.Error())
+		resp.Diagnostics.AddError("Error creating business unit group", "Could not create business unit group (all members must have the same global_filter as the group): "+err.Error())
 		return
 	}
 
@@ -256,6 +256,9 @@ func (u groupUpdate) apply(client *api_client.APIClient, id string) error {
 	}
 	if u.nameChanged || u.flipped {
 		if _, err := client.UpdateBusinessUnitGroup(id, api_client.BusinessUnitGroup{Name: u.name, GlobalFilter: u.globalFilter}); err != nil {
+			if u.flipped && len(u.currentMembers) > 0 {
+				return fmt.Errorf("could not update business unit group; its members were already detached, so the next plan re-adds them. If this group is nested, its parent group must have the same global_filter: %w", err)
+			}
 			return fmt.Errorf("could not update business unit group: %w", err)
 		}
 	}

@@ -2,11 +2,9 @@ package business_unit_group_test
 
 import (
 	"fmt"
-	"net/http"
-	"os"
 	"regexp"
 	"terraform-provider-orcasecurity/orcasecurity"
-	"terraform-provider-orcasecurity/orcasecurity/api_client"
+	"terraform-provider-orcasecurity/orcasecurity/internal/acctest"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -29,7 +27,7 @@ resource "orcasecurity_business_unit" %q {
 `, key, prefix+name, global)
 }
 
-func groupConfig(name string, global bool, members string, extra string) string {
+func groupConfig(name string, global bool, members, extra string) string {
 	attached := fmt.Sprintf("attached_business_units = [%s]", members)
 	return orcasecurity.TestProviderConfig + extra + fmt.Sprintf(`
 resource "orcasecurity_business_unit_group" "test" {
@@ -112,7 +110,7 @@ func TestAccBusinessUnitGroup_GlobalFilterMismatch(t *testing.T) {
 		Steps: []resource.TestStep{
 			{
 				Config:      groupConfig("mismatch", false, ids("a"), units),
-				ExpectError: regexp.MustCompile(`(?is)Error creating business unit group.*(global|private|compatible)`),
+				ExpectError: regexp.MustCompile(`(?is)Error creating business unit group.*same\s+global_filter\s+as\s+the\s+group`),
 			},
 			{Config: groupConfig("mismatch", false, "", units)},
 			{
@@ -171,7 +169,16 @@ func TestAccBusinessUnitGroup_DeleteDetachesMembers(t *testing.T) {
 			{Config: groupConfig("del", true, ids("a"), unit)},
 			{
 				Config: orcasecurity.TestProviderConfig + unit,
-				Check:  resource.TestCheckResourceAttrSet("orcasecurity_business_unit.a", "id"),
+				Check: func(s *terraform.State) error {
+					member, err := acctest.APIClient(t).GetBusinessUnitGroup(s.RootModule().Resources["orcasecurity_business_unit.a"].Primary.ID)
+					if err != nil || member == nil {
+						return fmt.Errorf("member must still exist after the group is destroyed: %v", err)
+					}
+					if member.ParentGroup != nil {
+						return fmt.Errorf("member is still attached to group %s", *member.ParentGroup)
+					}
+					return nil
+				},
 			},
 			{Config: orcasecurity.TestProviderConfig + unit, PlanOnly: true},
 		},
@@ -188,12 +195,7 @@ func TestAccBusinessUnitGroup_DriftWhenMemberRemovedOutOfBand(t *testing.T) {
 			{
 				Config: cfg,
 				Check: func(s *terraform.State) error {
-					client := &api_client.APIClient{
-						APIEndpoint: os.Getenv("ORCASECURITY_API_ENDPOINT"),
-						APIToken:    os.Getenv("ORCASECURITY_API_TOKEN"),
-						HTTPClient:  http.DefaultClient,
-					}
-					return client.SetBusinessUnitGroupMembers(s.RootModule().Resources[group].Primary.ID, nil)
+					return acctest.APIClient(t).SetBusinessUnitGroupMembers(s.RootModule().Resources[group].Primary.ID, nil)
 				},
 				ExpectNonEmptyPlan: true,
 			},
@@ -228,6 +230,37 @@ func TestAccBusinessUnitGroup_GlobalFilterFlipWithMemberSwap(t *testing.T) {
 			{
 				Config:      groupConfig("flip", false, ids("g"), units),
 				ExpectError: regexp.MustCompile(`(?is)same\s+global_filter\s+as\s+the\s+group`),
+			},
+		},
+	})
+}
+
+func TestAccBusinessUnitGroup_RenameKeepsDeploymentStages(t *testing.T) {
+	cfg := func(name string) string { return groupConfig(name, true, "", "") }
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { orcasecurity.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: cfg("contacts"),
+				Check: func(s *terraform.State) error {
+					_, err := acctest.APIClient(t).Patch("/api/business_units/"+s.RootModule().Resources[group].Primary.ID,
+						map[string]any{"deployment_stages": []string{"prod"}})
+					return err
+				},
+			},
+			{
+				Config: cfg("contacts-renamed"),
+				Check: func(s *terraform.State) error {
+					bu, err := acctest.APIClient(t).GetBusinessUnit(s.RootModule().Resources[group].Primary.ID)
+					if err != nil {
+						return err
+					}
+					if len(bu.DeploymentStages) != 1 {
+						return fmt.Errorf("rename wiped deployment stages: %v", bu.DeploymentStages)
+					}
+					return nil
+				},
 			},
 		},
 	})

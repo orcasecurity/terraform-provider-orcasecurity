@@ -64,7 +64,7 @@ func TestListBusinessUnitGroupMemberIDs(t *testing.T) {
 	}
 }
 
-func TestUpdateBusinessUnitGroupAttributesAndMembers(t *testing.T) {
+func TestUpdateBusinessUnitGroupPatchesAttributesAndMembers(t *testing.T) {
 	var seen []string
 	client := businessUnitClient(t, func(req *http.Request) *http.Response {
 		body, _ := io.ReadAll(req.Body)
@@ -79,7 +79,7 @@ func TestUpdateBusinessUnitGroupAttributesAndMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		`PUT /api/business_units/` + groupID + ` {"name":"n","bu_type":"filter_group","global_filter":false}`,
+		`PATCH /api/business_units/` + groupID + ` {"name":"n","bu_type":"filter_group","global_filter":false}`,
 		`PATCH /api/business_units/` + groupID + ` {"attached_business_units":[]}`,
 	}
 	if !reflect.DeepEqual(seen, want) {

@@ -3,7 +3,6 @@ package business_unit_group
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -60,23 +59,23 @@ func TestUpdateOrderOnGlobalFilterFlip(t *testing.T) {
 	}{
 		"flip with member swap": {
 			groupUpdate{name: "g", globalFilter: &no, flipped: true, membersChanged: true, currentMembers: []string{"a"}, plannedMembers: []string{"p"}},
-			[]string{"PATCH []", "PUT false", `PATCH ["p"]`},
+			[]string{"MEMBERS []", "ATTRS false", `MEMBERS ["p"]`},
 		},
 		"flip to empty": {
 			groupUpdate{name: "g", globalFilter: &yes, flipped: true, membersChanged: true, currentMembers: []string{"a"}},
-			[]string{"PATCH []", "PUT true"},
+			[]string{"MEMBERS []", "ATTRS true"},
 		},
 		"flip of an empty group with members added": {
 			groupUpdate{name: "g", globalFilter: &no, flipped: true, membersChanged: true, plannedMembers: []string{"p"}},
-			[]string{"PUT false", `PATCH ["p"]`},
+			[]string{"ATTRS false", `MEMBERS ["p"]`},
 		},
 		"members only": {
 			groupUpdate{name: "g", membersChanged: true, currentMembers: []string{"a"}, plannedMembers: []string{"p"}},
-			[]string{`PATCH ["p"]`},
+			[]string{`MEMBERS ["p"]`},
 		},
 		"rename only": {
 			groupUpdate{name: "g", nameChanged: true, currentMembers: []string{"a"}, plannedMembers: []string{"a"}},
-			[]string{"PUT <nil>"},
+			[]string{"ATTRS <nil>"},
 		},
 	}
 	for name, tc := range cases {
@@ -84,18 +83,17 @@ func TestUpdateOrderOnGlobalFilterFlip(t *testing.T) {
 			var got []string
 			client := testutils.NewStubAPIClient(func(req *http.Request) *http.Response {
 				body, _ := io.ReadAll(req.Body)
-				var p struct {
-					GlobalFilter *bool    `json:"global_filter"`
-					Members      []string `json:"attached_business_units"`
-				}
+				var p map[string]json.RawMessage
 				_ = json.Unmarshal(body, &p)
-				if req.Method == http.MethodPatch {
-					members, _ := json.Marshal(p.Members)
-					got = append(got, "PATCH "+string(members))
-				} else if p.GlobalFilter == nil {
-					got = append(got, "PUT <nil>")
+				if req.Method != http.MethodPatch {
+					t.Errorf("unexpected method %s", req.Method)
+				}
+				if members, ok := p["attached_business_units"]; ok {
+					got = append(got, "MEMBERS "+string(members))
+				} else if gf, ok := p["global_filter"]; ok {
+					got = append(got, "ATTRS "+string(gf))
 				} else {
-					got = append(got, fmt.Sprintf("PUT %t", *p.GlobalFilter))
+					got = append(got, "ATTRS <nil>")
 				}
 				return testutils.JSONResponse(req, 200, `{"data":{"id":"g1","name":"g","bu_type":"filter_group"}}`)
 			})
@@ -112,7 +110,7 @@ func TestUpdateOrderOnGlobalFilterFlip(t *testing.T) {
 func TestUpdateMemberRejectionNamesGlobalFilterRule(t *testing.T) {
 	no := false
 	client := testutils.NewStubAPIClient(func(req *http.Request) *http.Response {
-		if req.Method == http.MethodPatch {
+		if body, _ := io.ReadAll(req.Body); strings.Contains(string(body), "attached_business_units") {
 			return testutils.JSONResponse(req, 400, `{"message":"cannot mix global and private business units"}`)
 		}
 		return testutils.JSONResponse(req, 200, `{"data":{"id":"g1","name":"g","bu_type":"filter_group"}}`)

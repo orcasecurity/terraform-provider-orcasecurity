@@ -33,7 +33,6 @@ func (client *APIClient) GetBusinessUnitGroup(id string) (*BusinessUnitGroup, er
 	return readData[BusinessUnitGroup](resp)
 }
 
-// ListBusinessUnitGroupMemberIDs filters locally on parent_group; the list endpoint has no such filter.
 func (client *APIClient) ListBusinessUnitGroupMemberIDs(groupID string) ([]string, error) {
 	all, err := paginateOffset[BusinessUnitGroup](client, "/api/business_units", nil, 300, 500)
 	if err != nil {
@@ -63,11 +62,11 @@ func (client *APIClient) createBusinessUnitGroup(data BusinessUnitGroup) (*Busin
 	return readData[BusinessUnitGroup](resp)
 }
 
-// UpdateBusinessUnitGroup updates name and global_filter only; members go through SetBusinessUnitGroupMembers.
+// PATCH, not PUT: a full PUT resets contact_emails and deployment_stages edited outside Terraform.
 func (client *APIClient) UpdateBusinessUnitGroup(id string, data BusinessUnitGroup) (*BusinessUnitGroup, error) {
 	data.BUType = BusinessUnitTypeFilterGroup
 	data.AttachedBusinessUnits = nil
-	resp, err := client.Put(fmt.Sprintf("/api/business_units/%s", id), data)
+	resp, err := client.Patch(fmt.Sprintf("/api/business_units/%s", id), data)
 	if err != nil {
 		return nil, err
 	}
