@@ -347,7 +347,7 @@ func TestGroupAccess_ShiftleftGlobalIsSentAndMatched(t *testing.T) {
 
 	c := &APIClient{APIEndpoint: srv.URL, APIToken: "tok", HTTPClient: srv.Client()}
 	want := GroupAccess{GroupID: "g1", RoleID: "r-sl", ShiftleftGlobal: true}
-	if _, err := c.CreateGroupAccess(want); err != nil {
+	if _, err := c.createGroupAccess(want); err != nil {
 		t.Fatal(err)
 	}
 	if posted["shiftleft_global"] != true {

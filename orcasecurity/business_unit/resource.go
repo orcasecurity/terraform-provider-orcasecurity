@@ -30,6 +30,11 @@ var (
 	//_ resource.ResourceWithConfigValidators = &businessUnitResource{}
 )
 
+const (
+	errImportingBusinessUnit = "Error importing business unit"
+	errReadingBusinessUnit   = "Error reading business unit"
+)
+
 type businessUnitResource struct {
 	apiClient *api_client.APIClient
 }
@@ -106,16 +111,21 @@ func (r *businessUnitResource) ImportState(ctx context.Context, req resource.Imp
 	businessUnit, err := r.apiClient.GetBusinessUnit(businessUnitId)
 	if err != nil {
 		resp.Diagnostics.AddError(
-			"Error importing business unit",
+			errImportingBusinessUnit,
 			fmt.Sprintf("Could not get business unit with ID %s: %v", businessUnitId, err),
 		)
 		return
 	}
 	if businessUnit == nil {
 		resp.Diagnostics.AddError(
-			"Error importing business unit",
+			errImportingBusinessUnit,
 			fmt.Sprintf("Business unit with ID %s does not exist", businessUnitId),
 		)
+		return
+	}
+
+	if isGroup(businessUnit) {
+		resp.Diagnostics.AddError(errImportingBusinessUnit, groupMessage(businessUnitId))
 		return
 	}
 
@@ -255,6 +265,14 @@ func (r *businessUnitResource) Schema(ctx context.Context, req resource.SchemaRe
 	}
 }
 
+func isGroup(bu *api_client.BusinessUnit) bool {
+	return bu.BUType == api_client.BusinessUnitTypeFilterGroup
+}
+
+func groupMessage(id string) string {
+	return fmt.Sprintf("Business unit %s is a business unit group, which orcasecurity_business_unit cannot manage. Use the orcasecurity_business_unit_group resource instead.", id)
+}
+
 func getCloudVendorIds(plan *businessUnitFilterModel) []types.String {
 	if plan == nil {
 		return nil
@@ -392,7 +410,7 @@ func setGlobalFilterFromResponse(plan *businessUnitResourceModel, instance *api_
 		plan.GlobalFilter = types.BoolValue(*instance.GlobalFilter)
 	} else if plan.GlobalFilter.IsUnknown() {
 		diags.AddError(
-			"Error reading business unit",
+			errReadingBusinessUnit,
 			fmt.Sprintf("Business unit ID %s did not report global_filter", instance.ID),
 		)
 	}
@@ -441,7 +459,7 @@ func (r *businessUnitResource) Read(ctx context.Context, req resource.ReadReques
 	instance, err := r.apiClient.GetBusinessUnit(state.ID.ValueString())
 	if err != nil {
 		resp.Diagnostics.AddError(
-			"Error reading business unit",
+			errReadingBusinessUnit,
 			fmt.Sprintf("Could not read business unit ID %s: %s", state.ID.ValueString(), err.Error()),
 		)
 		return
@@ -449,6 +467,11 @@ func (r *businessUnitResource) Read(ctx context.Context, req resource.ReadReques
 	if instance == nil {
 		tflog.Warn(ctx, fmt.Sprintf("Business unit %s is missing on the remote side.", state.ID.ValueString()))
 		resp.State.RemoveResource(ctx)
+		return
+	}
+
+	if isGroup(instance) {
+		resp.Diagnostics.AddError(errReadingBusinessUnit, groupMessage(state.ID.ValueString()))
 		return
 	}
 
