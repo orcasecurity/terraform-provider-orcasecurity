@@ -301,20 +301,28 @@ func (u groupUpdate) detachedText() string {
 	return "these members are detached: " + strings.Join(u.currentMembers, ", ")
 }
 
+func (u groupUpdate) revertedText() string {
+	if u.nameChanged {
+		return "name and global_filter"
+	}
+	return "global_filter"
+}
+
 func (u groupUpdate) rollback(client *api_client.APIClient, id string, attachErr error) error {
 	revert := api_client.BusinessUnitGroup{GlobalFilter: u.priorGlobal}
 	if u.nameChanged {
 		revert.Name = u.priorName
 	}
 	if _, err := client.UpdateBusinessUnitGroup(id, revert); err != nil {
-		return fmt.Errorf("the members could not be attached and rolling back failed, so the group still has its new global_filter (%s) and name; %s. Run terraform refresh or plan before choosing members: %w", u.globalFilterText(), u.detachedText(), errors.Join(attachErr, err))
+		return fmt.Errorf("the members could not be attached and rolling back failed, so the group still has its new %s (global_filter %s); %s. Run terraform refresh or plan before choosing members: %w", u.revertedText(), u.globalFilterText(), u.detachedText(), errors.Join(attachErr, err))
 	}
 	if len(u.currentMembers) > 0 {
 		if err := client.SetBusinessUnitGroupMembers(id, u.currentMembers); err != nil {
-			return fmt.Errorf("the members could not be attached; the group's previous name and global_filter were restored but %s. Run terraform refresh, then set attached_business_units to members that match the restored global_filter: %w", u.detachedText(), errors.Join(attachErr, err))
+			return fmt.Errorf("the members could not be attached; rolled back the group's previous %s, but %s. Run terraform refresh, then set attached_business_units to members that match the restored global_filter: %w", u.revertedText(), u.detachedText(), errors.Join(attachErr, err))
 		}
+		return fmt.Errorf("the members could not be attached, so the group was rolled back to its previous %s and members: %w", u.revertedText(), attachErr)
 	}
-	return fmt.Errorf("the members could not be attached, so the group was rolled back to its previous name, global_filter and members: %w", attachErr)
+	return fmt.Errorf("the members could not be attached, so the group was rolled back to its previous %s: %w", u.revertedText(), attachErr)
 }
 
 func (u groupUpdate) globalFilterText() string {
