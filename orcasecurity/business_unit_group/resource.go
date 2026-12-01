@@ -193,28 +193,29 @@ func (r *businessUnitGroupResource) Update(ctx context.Context, req resource.Upd
 	}
 	id := state.ID.ValueString()
 
-	if !plan.Name.Equal(state.Name) || !plan.GlobalFilter.Equal(state.GlobalFilter) {
-		data := api_client.BusinessUnitGroup{Name: plan.Name.ValueString()}
-		if !plan.GlobalFilter.IsNull() && !plan.GlobalFilter.IsUnknown() {
-			v := plan.GlobalFilter.ValueBool()
-			data.GlobalFilter = &v
-		}
-		if _, err := r.apiClient.UpdateBusinessUnitGroup(id, data); err != nil {
-			resp.Diagnostics.AddError("Error updating business unit group", "Could not update business unit group: "+err.Error())
-			return
-		}
+	currentMembers, diags := membersFromSet(ctx, state.AttachedBusinessUnits)
+	resp.Diagnostics.Append(diags...)
+	plannedMembers, diags := membersFromSet(ctx, plan.AttachedBusinessUnits)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
 	}
 
-	if !plan.AttachedBusinessUnits.Equal(state.AttachedBusinessUnits) {
-		members, diags := membersFromSet(ctx, plan.AttachedBusinessUnits)
-		resp.Diagnostics.Append(diags...)
-		if resp.Diagnostics.HasError() {
-			return
-		}
-		if err := r.apiClient.SetBusinessUnitGroupMembers(id, members); err != nil {
-			resp.Diagnostics.AddError("Error updating business unit group members", "Could not update business unit group members: "+err.Error())
-			return
-		}
+	step := groupUpdate{
+		name:           plan.Name.ValueString(),
+		nameChanged:    !plan.Name.Equal(state.Name),
+		flipped:        !plan.GlobalFilter.IsNull() && !plan.GlobalFilter.IsUnknown() && !plan.GlobalFilter.Equal(state.GlobalFilter),
+		membersChanged: !plan.AttachedBusinessUnits.Equal(state.AttachedBusinessUnits),
+		currentMembers: currentMembers,
+		plannedMembers: plannedMembers,
+	}
+	if !plan.GlobalFilter.IsNull() && !plan.GlobalFilter.IsUnknown() {
+		v := plan.GlobalFilter.ValueBool()
+		step.globalFilter = &v
+	}
+	if err := step.apply(r.apiClient, id); err != nil {
+		resp.Diagnostics.AddError("Error updating business unit group", err.Error())
+		return
 	}
 
 	if _, d := r.refresh(ctx, &plan, id); d.HasError() {
@@ -233,4 +234,44 @@ func (r *businessUnitGroupResource) Delete(ctx context.Context, req resource.Del
 	if err := r.apiClient.DeleteBusinessUnit(state.ID.ValueString()); err != nil {
 		resp.Diagnostics.AddError("Error deleting business unit group", "Could not delete business unit group: "+err.Error())
 	}
+}
+
+type groupUpdate struct {
+	name           string
+	globalFilter   *bool
+	nameChanged    bool
+	flipped        bool
+	membersChanged bool
+	currentMembers []string
+	plannedMembers []string
+}
+
+// A group only accepts members with its own global_filter, so a flip empties the group first and
+// refills it afterwards.
+func (u groupUpdate) apply(client *api_client.APIClient, id string) error {
+	if u.flipped && len(u.currentMembers) > 0 {
+		if err := client.SetBusinessUnitGroupMembers(id, nil); err != nil {
+			return fmt.Errorf("could not detach the current members before changing global_filter: %w", err)
+		}
+	}
+	if u.nameChanged || u.flipped {
+		if _, err := client.UpdateBusinessUnitGroup(id, api_client.BusinessUnitGroup{Name: u.name, GlobalFilter: u.globalFilter}); err != nil {
+			return fmt.Errorf("could not update business unit group: %w", err)
+		}
+	}
+	refill := u.membersChanged || u.flipped
+	if u.flipped && len(u.plannedMembers) == 0 || !refill {
+		return nil
+	}
+	if err := client.SetBusinessUnitGroupMembers(id, u.plannedMembers); err != nil {
+		return fmt.Errorf("could not set the members of the group: all members must have the same global_filter as the group (the group's global_filter is now %s): %w", u.globalFilterText(), err)
+	}
+	return nil
+}
+
+func (u groupUpdate) globalFilterText() string {
+	if u.globalFilter == nil {
+		return "unchanged"
+	}
+	return fmt.Sprintf("%t", *u.globalFilter)
 }

@@ -2,7 +2,12 @@ package business_unit_group
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
+	"reflect"
+	"strings"
 	"testing"
 
 	"terraform-provider-orcasecurity/orcasecurity/internal/testutils"
@@ -44,5 +49,76 @@ func TestRefreshRejectsNonGroup(t *testing.T) {
 	var model businessUnitGroupModel
 	if found, diags := r.refresh(context.Background(), &model, "x"); found || !diags.HasError() {
 		t.Fatalf("expected an error for a non-group, found=%v", found)
+	}
+}
+
+func TestUpdateOrderOnGlobalFilterFlip(t *testing.T) {
+	no, yes := false, true
+	cases := map[string]struct {
+		step groupUpdate
+		want []string
+	}{
+		"flip with member swap": {
+			groupUpdate{name: "g", globalFilter: &no, flipped: true, membersChanged: true, currentMembers: []string{"a"}, plannedMembers: []string{"p"}},
+			[]string{"PATCH []", "PUT false", `PATCH ["p"]`},
+		},
+		"flip to empty": {
+			groupUpdate{name: "g", globalFilter: &yes, flipped: true, membersChanged: true, currentMembers: []string{"a"}},
+			[]string{"PATCH []", "PUT true"},
+		},
+		"flip of an empty group with members added": {
+			groupUpdate{name: "g", globalFilter: &no, flipped: true, membersChanged: true, plannedMembers: []string{"p"}},
+			[]string{"PUT false", `PATCH ["p"]`},
+		},
+		"members only": {
+			groupUpdate{name: "g", membersChanged: true, currentMembers: []string{"a"}, plannedMembers: []string{"p"}},
+			[]string{`PATCH ["p"]`},
+		},
+		"rename only": {
+			groupUpdate{name: "g", nameChanged: true, currentMembers: []string{"a"}, plannedMembers: []string{"a"}},
+			[]string{"PUT <nil>"},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			var got []string
+			client := testutils.NewStubAPIClient(func(req *http.Request) *http.Response {
+				body, _ := io.ReadAll(req.Body)
+				var p struct {
+					GlobalFilter *bool    `json:"global_filter"`
+					Members      []string `json:"attached_business_units"`
+				}
+				_ = json.Unmarshal(body, &p)
+				if req.Method == http.MethodPatch {
+					members, _ := json.Marshal(p.Members)
+					got = append(got, "PATCH "+string(members))
+				} else if p.GlobalFilter == nil {
+					got = append(got, "PUT <nil>")
+				} else {
+					got = append(got, fmt.Sprintf("PUT %t", *p.GlobalFilter))
+				}
+				return testutils.JSONResponse(req, 200, `{"data":{"id":"g1","name":"g","bu_type":"filter_group"}}`)
+			})
+			if err := tc.step.apply(client, "g1"); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("calls = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestUpdateMemberRejectionNamesGlobalFilterRule(t *testing.T) {
+	no := false
+	client := testutils.NewStubAPIClient(func(req *http.Request) *http.Response {
+		if req.Method == http.MethodPatch {
+			return testutils.JSONResponse(req, 400, `{"message":"cannot mix global and private business units"}`)
+		}
+		return testutils.JSONResponse(req, 200, `{"data":{"id":"g1","name":"g","bu_type":"filter_group"}}`)
+	})
+	err := groupUpdate{name: "g", globalFilter: &no, flipped: true, membersChanged: true, plannedMembers: []string{"p"}}.apply(client, "g1")
+	if err == nil || !strings.Contains(err.Error(), "same global_filter as the group") {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }

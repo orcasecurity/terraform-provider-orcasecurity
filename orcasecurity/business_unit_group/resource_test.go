@@ -117,7 +117,7 @@ func TestAccBusinessUnitGroup_GlobalFilterMismatch(t *testing.T) {
 			{Config: groupConfig("mismatch", false, "", units)},
 			{
 				Config:      groupConfig("mismatch", false, ids("a"), units),
-				ExpectError: regexp.MustCompile(`(?is)Error updating business unit group members.*(global|private|compatible)`),
+				ExpectError: regexp.MustCompile(`(?is)Error updating business unit group.*same\s+global_filter`),
 			},
 		},
 	})
@@ -199,6 +199,36 @@ func TestAccBusinessUnitGroup_DriftWhenMemberRemovedOutOfBand(t *testing.T) {
 			},
 			{Config: cfg, PlanOnly: true, ExpectNonEmptyPlan: true},
 			{Config: cfg, Check: resource.TestCheckResourceAttr(group, "attached_business_units.#", "1")},
+		},
+	})
+}
+
+func TestAccBusinessUnitGroup_GlobalFilterFlipWithMemberSwap(t *testing.T) {
+	units := memberUnit("g", "global-member", true) + memberUnit("p", "private-member", false)
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { orcasecurity.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: groupConfig("flip", true, ids("g"), units)},
+			{
+				Config: groupConfig("flip", false, ids("p"), units),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(group, "global_filter", "false"),
+					resource.TestCheckResourceAttrPair(group, "attached_business_units.0", "orcasecurity_business_unit.p", "id"),
+				),
+				ConfigPlanChecks: emptyPlan(),
+			},
+			{
+				Config: groupConfig("flip", true, "", units),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(group, "global_filter", "true"),
+					resource.TestCheckResourceAttr(group, "attached_business_units.#", "0"),
+				),
+			},
+			{
+				Config:      groupConfig("flip", false, ids("g"), units),
+				ExpectError: regexp.MustCompile(`(?is)same\s+global_filter\s+as\s+the\s+group`),
+			},
 		},
 	})
 }
