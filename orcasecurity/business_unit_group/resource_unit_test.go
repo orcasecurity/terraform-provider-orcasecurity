@@ -120,3 +120,56 @@ func TestUpdateMemberRejectionNamesGlobalFilterRule(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+func TestFailedFlipRestoresOrNamesDetachedMembers(t *testing.T) {
+	no := false
+	flip := groupUpdate{name: "g", globalFilter: &no, flipped: true, membersChanged: true, currentMembers: []string{"a", "b"}, plannedMembers: []string{"p"}}
+	cases := map[string]struct {
+		reject  func(isMembers bool, body string) bool
+		want    []string
+		errText string
+	}{
+		"attribute update rejected restores members": {
+			reject:  func(isMembers bool, _ string) bool { return !isMembers },
+			want:    []string{`MEMBERS []`, `ATTRS false`, `MEMBERS ["a","b"]`},
+			errText: "previous members were restored",
+		},
+		"attribute update and restore rejected lists members": {
+			reject:  func(isMembers bool, body string) bool { return !isMembers || strings.Contains(body, `"a"`) },
+			want:    []string{`MEMBERS []`, `ATTRS false`, `MEMBERS ["a","b"]`},
+			errText: "detached, re-add them with attached_business_units: a, b",
+		},
+		"final members rejected lists detached members": {
+			reject:  func(isMembers bool, body string) bool { return isMembers && strings.Contains(body, `"p"`) },
+			want:    []string{`MEMBERS []`, `ATTRS false`, `MEMBERS ["p"]`},
+			errText: "These members are detached: a, b. Set attached_business_units",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			var got []string
+			client := testutils.NewStubAPIClient(func(req *http.Request) *http.Response {
+				raw, _ := io.ReadAll(req.Body)
+				var p map[string]json.RawMessage
+				_ = json.Unmarshal(raw, &p)
+				members, isMembers := p["attached_business_units"]
+				if isMembers {
+					got = append(got, "MEMBERS "+string(members))
+				} else {
+					got = append(got, "ATTRS "+string(p["global_filter"]))
+				}
+				if tc.reject(isMembers, string(raw)) {
+					return testutils.JSONResponse(req, 400, `{"message":"rejected"}`)
+				}
+				return testutils.JSONResponse(req, 200, `{"data":{"id":"g1","name":"g","bu_type":"filter_group"}}`)
+			})
+			err := flip.apply(client, "g1")
+			if err == nil || !strings.Contains(err.Error(), tc.errText) {
+				t.Errorf("error = %v, want it to contain %q", err, tc.errText)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("calls = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

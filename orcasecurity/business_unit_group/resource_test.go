@@ -2,6 +2,7 @@ package business_unit_group_test
 
 import (
 	"fmt"
+	"reflect"
 	"regexp"
 	"terraform-provider-orcasecurity/orcasecurity"
 	"terraform-provider-orcasecurity/orcasecurity/internal/acctest"
@@ -235,29 +236,50 @@ func TestAccBusinessUnitGroup_GlobalFilterFlipWithMemberSwap(t *testing.T) {
 	})
 }
 
-func TestAccBusinessUnitGroup_RenameKeepsDeploymentStages(t *testing.T) {
+func orgMemberEmail(t *testing.T) string {
+	t.Helper()
+	resp, err := acctest.APIClient(t).Get("/api/users?limit=1")
+	if err != nil {
+		t.Fatalf("listing org users: %v", err)
+	}
+	var users struct {
+		Data []struct {
+			Email string `json:"email"`
+		} `json:"data"`
+	}
+	if err := resp.ReadJSON(&users); err != nil || len(users.Data) == 0 || users.Data[0].Email == "" {
+		t.Fatalf("no org member email available: %v", err)
+	}
+	return users.Data[0].Email
+}
+
+func TestAccBusinessUnitGroup_RenameKeepsContactDetails(t *testing.T) {
 	cfg := func(name string) string { return groupConfig(name, true, "", "") }
+	var email string
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { orcasecurity.TestAccPreCheck(t) },
+		PreCheck: func() {
+			orcasecurity.TestAccPreCheck(t)
+			email = orgMemberEmail(t)
+		},
 		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
-				Config: cfg("contacts"),
+				Config: cfg("details"),
 				Check: func(s *terraform.State) error {
 					_, err := acctest.APIClient(t).Patch("/api/business_units/"+s.RootModule().Resources[group].Primary.ID,
-						map[string]any{"deployment_stages": []string{"prod"}})
+						map[string]any{"contact_emails": []string{email}, "deployment_stages": []string{"prod"}})
 					return err
 				},
 			},
 			{
-				Config: cfg("contacts-renamed"),
+				Config: cfg("details-renamed"),
 				Check: func(s *terraform.State) error {
 					bu, err := acctest.APIClient(t).GetBusinessUnit(s.RootModule().Resources[group].Primary.ID)
 					if err != nil {
 						return err
 					}
-					if len(bu.DeploymentStages) != 1 {
-						return fmt.Errorf("rename wiped deployment stages: %v", bu.DeploymentStages)
+					if !reflect.DeepEqual(bu.DeploymentStages, []string{"prod"}) || !reflect.DeepEqual(bu.ContactEmails, []string{email}) {
+						return fmt.Errorf("rename changed contact details: stages %v, emails kept: %t", bu.DeploymentStages, reflect.DeepEqual(bu.ContactEmails, []string{email}))
 					}
 					return nil
 				},

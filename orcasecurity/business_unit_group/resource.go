@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 
 	"terraform-provider-orcasecurity/orcasecurity/api_client"
 	"terraform-provider-orcasecurity/orcasecurity/internal/createrecovery"
@@ -249,17 +250,21 @@ type groupUpdate struct {
 // A group only accepts members with its own global_filter, so a flip empties the group first and
 // refills it afterwards.
 func (u groupUpdate) apply(client *api_client.APIClient, id string) error {
-	if u.flipped && len(u.currentMembers) > 0 {
+	detached := u.flipped && len(u.currentMembers) > 0
+	if detached {
 		if err := client.SetBusinessUnitGroupMembers(id, nil); err != nil {
 			return fmt.Errorf("could not detach the current members before changing global_filter: %w", err)
 		}
 	}
 	if u.nameChanged || u.flipped {
 		if _, err := client.UpdateBusinessUnitGroup(id, api_client.BusinessUnitGroup{Name: u.name, GlobalFilter: u.globalFilter}); err != nil {
-			if u.flipped && len(u.currentMembers) > 0 {
-				return fmt.Errorf("could not update business unit group; its members were already detached, so the next plan re-adds them. If this group is nested, its parent group must have the same global_filter: %w", err)
+			if !detached {
+				return fmt.Errorf("could not update business unit group: %w", err)
 			}
-			return fmt.Errorf("could not update business unit group: %w", err)
+			if restoreErr := client.SetBusinessUnitGroupMembers(id, u.currentMembers); restoreErr != nil {
+				return fmt.Errorf("the global_filter change was rejected (%w) and restoring the members failed (%v); these members are detached, re-add them with attached_business_units: %s", err, restoreErr, strings.Join(u.currentMembers, ", "))
+			}
+			return fmt.Errorf("the global_filter change was rejected and the previous members were restored. If this group is nested, its parent group must have the same global_filter: %w", err)
 		}
 	}
 	refill := u.membersChanged || u.flipped
@@ -267,6 +272,9 @@ func (u groupUpdate) apply(client *api_client.APIClient, id string) error {
 		return nil
 	}
 	if err := client.SetBusinessUnitGroupMembers(id, u.plannedMembers); err != nil {
+		if detached {
+			return fmt.Errorf("global_filter is now %s but the members could not be attached: all members must have the same global_filter as the group. These members are detached: %s. Set attached_business_units to members that match the new global_filter and apply again: %w", u.globalFilterText(), strings.Join(u.currentMembers, ", "), err)
+		}
 		return fmt.Errorf("could not set the members of the group: all members must have the same global_filter as the group (the group's global_filter is now %s): %w", u.globalFilterText(), err)
 	}
 	return nil
