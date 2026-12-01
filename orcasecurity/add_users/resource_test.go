@@ -165,7 +165,7 @@ func TestResolveScope_GroupsInviteHasNoScope(t *testing.T) {
 // State written before shiftleft_global existed holds null; Read settles it to false so no replacement is planned.
 func TestRead_BackfillsNullShiftleftGlobal(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"data":[{"id":"inv-1","email":"tf-acc-test-x@example.com","expired":false}]}`))
+		_, _ = w.Write([]byte(testutils.FirstPageOnly(r, `{"data":[{"id":"inv-1","email":"tf-acc-test-x@example.com","expired":false}]}`)))
 	}))
 	defer srv.Close()
 	r := &addUsersResource{apiClient: &api_client.APIClient{APIEndpoint: srv.URL, APIToken: "tok", HTTPClient: srv.Client()}}
