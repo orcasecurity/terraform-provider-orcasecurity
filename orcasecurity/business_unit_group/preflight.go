@@ -67,7 +67,7 @@ func incompatibilityError(global bool, problems []string) string {
 }
 
 func (r *businessUnitGroupResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
-	if req.Plan.Raw.IsNull() || r.apiClient == nil {
+	if req.Plan.Raw.IsNull() || req.Config.Raw.IsNull() || r.apiClient == nil {
 		return
 	}
 	var plan, state businessUnitGroupModel
