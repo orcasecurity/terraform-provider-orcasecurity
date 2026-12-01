@@ -10,10 +10,12 @@ import (
 	"testing"
 
 	"terraform-provider-orcasecurity/orcasecurity/api_client"
+	"terraform-provider-orcasecurity/orcasecurity/internal/backoff"
 	"terraform-provider-orcasecurity/orcasecurity/internal/testutils"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
 func TestSchemaMembersAreOptionalComputedSet(t *testing.T) {
@@ -215,5 +217,32 @@ func TestRollbackSendsTheNameOnlyWhenItChanged(t *testing.T) {
 	}
 	if len(bodies) != 3 || strings.Contains(bodies[2], `"name"`) {
 		t.Errorf("name must not be sent when it did not change: %v", bodies)
+	}
+}
+
+func TestCreateKeepsTheCreatedIDWhenItCannotBeReadBack(t *testing.T) {
+	backoff.FastForTest(t)
+	client := testutils.NewStubAPIClient(func(req *http.Request) *http.Response {
+		switch {
+		case req.Method == http.MethodPost:
+			return testutils.JSONResponse(req, 201, `{"data":{"id":"created-1","name":"g","bu_type":"filter_group","global_filter":true}}`)
+		case req.URL.Path == "/api/business_units/created-1":
+			return testutils.JSONResponse(req, 404, `{"message":"not found"}`)
+		}
+		return testutils.JSONResponse(req, 200, `{"data":[]}`)
+	})
+	r := &businessUnitGroupResource{apiClient: client}
+	plan, _, state := planFor(t, r, &businessUnitGroupModel{
+		ID: types.StringUnknown(), Name: types.StringValue("g"), GlobalFilter: types.BoolUnknown(), AttachedBusinessUnits: types.SetUnknown(types.StringType),
+	})
+	resp := resource.CreateResponse{State: state}
+	r.Create(context.Background(), resource.CreateRequest{Plan: plan}, &resp)
+
+	if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics[len(resp.Diagnostics)-1].Detail(), "created-1") {
+		t.Fatalf("the error must name the created ID: %v", resp.Diagnostics)
+	}
+	var saved businessUnitGroupModel
+	if diags := resp.State.Get(context.Background(), &saved); diags.HasError() || saved.ID.ValueString() != "created-1" || saved.GlobalFilter.IsUnknown() || saved.AttachedBusinessUnits.IsUnknown() {
+		t.Errorf("the state must hold the created ID and no unknown values: %+v, %v", saved, diags)
 	}
 }

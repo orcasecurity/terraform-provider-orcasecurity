@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"terraform-provider-orcasecurity/orcasecurity/api_client"
+	"terraform-provider-orcasecurity/orcasecurity/internal/backoff"
 	"terraform-provider-orcasecurity/orcasecurity/internal/createrecovery"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
@@ -164,11 +166,41 @@ func (r *businessUnitGroupResource) Create(ctx context.Context, req resource.Cre
 		return
 	}
 
-	if _, d := r.refresh(ctx, &plan, created.ID); d.HasError() {
-		resp.Diagnostics.Append(d...)
+	found, d := r.refreshCreated(ctx, &plan, created)
+	resp.Diagnostics.Append(d...)
+	if d.HasError() {
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	if !found {
+		resp.Diagnostics.AddError("Error reading the created business unit group",
+			fmt.Sprintf("Business unit group %s was created but could not be read back. It is kept in the state; run terraform apply again to re-check it.", created.ID))
+	}
+}
+
+var readAfterCreateDelays = []time.Duration{0, 500 * time.Millisecond, time.Second, 2 * time.Second}
+
+func (r *businessUnitGroupResource) refreshCreated(ctx context.Context, plan *businessUnitGroupModel, created *api_client.BusinessUnitGroup) (bool, diag.Diagnostics) {
+	var found bool
+	var diags diag.Diagnostics
+	_, _ = backoff.Poll(ctx, readAfterCreateDelays, func() (bool, error) {
+		found, diags = r.refresh(ctx, plan, created.ID)
+		return found || diags.HasError(), nil
+	})
+	if found || diags.HasError() {
+		return found, diags
+	}
+	plan.ID = types.StringValue(created.ID)
+	if plan.GlobalFilter.IsUnknown() {
+		plan.GlobalFilter = types.BoolNull()
+		if created.GlobalFilter != nil {
+			plan.GlobalFilter = types.BoolValue(*created.GlobalFilter)
+		}
+	}
+	if plan.AttachedBusinessUnits.IsUnknown() {
+		plan.AttachedBusinessUnits = types.SetValueMust(types.StringType, nil)
+	}
+	return false, nil
 }
 
 func (r *businessUnitGroupResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {

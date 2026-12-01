@@ -2,9 +2,11 @@ package api_client
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -84,5 +86,19 @@ func TestUpdateBusinessUnitGroupPatchesAttributesAndMembers(t *testing.T) {
 	}
 	if !reflect.DeepEqual(seen, want) {
 		t.Errorf("unexpected requests: %v", seen)
+	}
+}
+
+func TestAPIErrorCarriesTheStatusAndKeepsItsText(t *testing.T) {
+	client := businessUnitClient(t, func(req *http.Request) *http.Response {
+		return jsonResponse(403, `{"message":"no access"}`)
+	})
+	_, err := client.GetBusinessUnitGroup("x")
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != 403 {
+		t.Fatalf("expected a typed 403 error, got %v", err)
+	}
+	if want := "API returned error - status: 403, body: {\"message\":\"no access\"}, error: no access"; !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("error text changed: %s", err)
 	}
 }

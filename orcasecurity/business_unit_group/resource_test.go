@@ -321,3 +321,32 @@ func TestAccBusinessUnitGroup_MemberFlipAndJoinInOneApply(t *testing.T) {
 		},
 	})
 }
+
+func TestAccBusinessUnitGroup_MoveMemberBetweenGroupsInOneApply(t *testing.T) {
+	second := "orcasecurity_business_unit_group.second"
+	cfg := func(first, other string) string {
+		return groupConfig("move-a", true, first, memberUnit("x", "move-member", true)) + fmt.Sprintf(`
+resource "orcasecurity_business_unit_group" "second" {
+  name                    = %q
+  global_filter           = true
+  attached_business_units = [%s]
+}
+`, prefix+"move-b", other)
+	}
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { orcasecurity.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: cfg(ids("x"), "")},
+			{
+				Config: cfg("", ids("x")),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(group, membersCountAttr, "0"),
+					resource.TestCheckResourceAttr(second, membersCountAttr, "1"),
+				),
+				ConfigPlanChecks: emptyPlan(),
+			},
+			{Config: cfg(ids("x"), ""), ConfigPlanChecks: emptyPlan()},
+		},
+	})
+}

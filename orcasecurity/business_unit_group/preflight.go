@@ -2,7 +2,9 @@ package business_unit_group
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"terraform-provider-orcasecurity/orcasecurity/api_client"
@@ -39,7 +41,8 @@ func describeGlobalFilter(global bool) string {
 }
 
 func isForbidden(err error) bool {
-	return strings.Contains(err.Error(), "status: 403")
+	var apiErr *api_client.APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden
 }
 
 func parentProblem(index map[string]api_client.BusinessUnitGroup, id string, global bool) (problem string, unverified bool) {

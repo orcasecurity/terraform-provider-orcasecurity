@@ -15,6 +15,8 @@ description: |-
 
 Every member, and the group's parent group when the group is nested, must have the same `global_filter` value as the group. Changing the group's `global_filter` and its members in one apply works. `terraform plan` warns about members and parent groups that do not match; the provider checks again before it writes anything and fails, naming each one, if they still do not match (for example, you can change a business unit's `global_filter` and add it to a matching group in one apply, but a business unit that is already in a group cannot change its `global_filter`). A rejected change leaves the group as it was. To change a nested group's `global_filter`, detach it from its parent group first.
 
+A business unit can be moved from one group to another in one apply: remove it from the first group's `attached_business_units` and add it to the second's. Terraform may apply the two groups in either order, and either order leaves the business unit in the second group.
+
 {{ .SchemaMarkdown | trimspace }}
 
 ## Import

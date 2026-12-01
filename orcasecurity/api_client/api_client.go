@@ -156,8 +156,11 @@ func (c *APIClient) doRequest(req http.Request) (*APIResponse, error) {
 
 	if !resp.IsOk() {
 		apiErr := resp.Error()
-		err := fmt.Errorf("API returned error - status: %d, body: %s, error: %v",
-			resp.StatusCode(), string(resp.Body()), apiErr)
+		err := error(&APIError{
+			StatusCode: resp.StatusCode(),
+			message: fmt.Sprintf("API returned error - status: %d, body: %s, error: %v",
+				resp.StatusCode(), string(resp.Body()), apiErr),
+		})
 		if resp.ambiguousWrite {
 			err = fmt.Errorf("%w: %w", ErrAmbiguousWrite, err)
 		}
@@ -166,6 +169,14 @@ func (c *APIClient) doRequest(req http.Request) (*APIResponse, error) {
 
 	return resp, nil
 }
+
+// APIError is the error returned for a non-2xx response; its text is the full status, body and message.
+type APIError struct {
+	StatusCode int
+	message    string
+}
+
+func (e *APIError) Error() string { return e.message }
 
 // Execute GET HTTP request.
 func (c *APIClient) Get(path string) (*APIResponse, error) {
