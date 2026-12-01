@@ -119,6 +119,11 @@ func (r *businessUnitResource) ImportState(ctx context.Context, req resource.Imp
 		return
 	}
 
+	if isGroup(businessUnit) {
+		resp.Diagnostics.AddError("Error importing business unit", groupMessage(businessUnitId))
+		return
+	}
+
 	state := businessUnitResourceModel{
 		ID:     types.StringValue(businessUnitId),
 		Name:   types.StringValue(businessUnit.Name),
@@ -253,6 +258,14 @@ func (r *businessUnitResource) Schema(ctx context.Context, req resource.SchemaRe
 			},
 		},
 	}
+}
+
+func isGroup(bu *api_client.BusinessUnit) bool {
+	return bu.BUType == api_client.BusinessUnitTypeFilterGroup
+}
+
+func groupMessage(id string) string {
+	return fmt.Sprintf("Business unit %s is a business unit group, which orcasecurity_business_unit cannot manage. Use the orcasecurity_business_unit_group resource instead.", id)
 }
 
 func getCloudVendorIds(plan *businessUnitFilterModel) []types.String {
@@ -449,6 +462,11 @@ func (r *businessUnitResource) Read(ctx context.Context, req resource.ReadReques
 	if instance == nil {
 		tflog.Warn(ctx, fmt.Sprintf("Business unit %s is missing on the remote side.", state.ID.ValueString()))
 		resp.State.RemoveResource(ctx)
+		return
+	}
+
+	if isGroup(instance) {
+		resp.Diagnostics.AddError("Error reading business unit", groupMessage(state.ID.ValueString()))
 		return
 	}
 

@@ -1,0 +1,26 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: ""
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+## Example Usage
+
+{{tffile "examples/resources/business_unit_group/example_1.tf"}}
+
+{{ .SchemaMarkdown | trimspace }}
+
+## Import
+
+Import a business unit group by its ID:
+
+```shell
+terraform import orcasecurity_business_unit_group.cloud <group id>
+```
+
+Importing a business unit group into `orcasecurity_business_unit` fails; use this resource.

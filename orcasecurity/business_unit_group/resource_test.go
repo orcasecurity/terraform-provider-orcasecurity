@@ -1,0 +1,204 @@
+package business_unit_group_test
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+	"regexp"
+	"terraform-provider-orcasecurity/orcasecurity"
+	"terraform-provider-orcasecurity/orcasecurity/api_client"
+	"testing"
+
+	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
+)
+
+const (
+	group  = "orcasecurity_business_unit_group.test"
+	prefix = "tf-acc-bug-"
+)
+
+func memberUnit(key, name string, global bool) string {
+	return fmt.Sprintf(`
+resource "orcasecurity_business_unit" %q {
+  name          = %q
+  global_filter = %t
+  filter_data   = { cloud_providers = ["aws"] }
+}
+`, key, prefix+name, global)
+}
+
+func groupConfig(name string, global bool, members string, extra string) string {
+	attached := fmt.Sprintf("attached_business_units = [%s]", members)
+	return orcasecurity.TestProviderConfig + extra + fmt.Sprintf(`
+resource "orcasecurity_business_unit_group" "test" {
+  name          = %q
+  global_filter = %t
+  %s
+}
+`, prefix+name, global, attached)
+}
+
+func twoUnits() string {
+	return memberUnit("a", "member-a", true) + memberUnit("b", "member-b", true)
+}
+
+func ids(keys ...string) string {
+	out := ""
+	for i, k := range keys {
+		if i > 0 {
+			out += ", "
+		}
+		out += fmt.Sprintf("orcasecurity_business_unit.%s.id", k)
+	}
+	return out
+}
+
+func emptyPlan() resource.ConfigPlanChecks {
+	return resource.ConfigPlanChecks{PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}
+}
+
+func TestAccBusinessUnitGroup_Lifecycle(t *testing.T) {
+	units := twoUnits()
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { orcasecurity.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: groupConfig("grp", true, ids("a"), units),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(group, "name", prefix+"grp"),
+					resource.TestCheckResourceAttr(group, "global_filter", "true"),
+					resource.TestCheckResourceAttr(group, "attached_business_units.#", "1"),
+				),
+				ConfigPlanChecks: emptyPlan(),
+			},
+			{ResourceName: group, ImportState: true, ImportStateVerify: true},
+			{
+				Config: groupConfig("grp", true, ids("a", "b"), units),
+				Check:  resource.TestCheckResourceAttr(group, "attached_business_units.#", "2"),
+			},
+			{Config: groupConfig("grp", true, ids("a", "b"), units), PlanOnly: true},
+			{
+				Config: groupConfig("grp", true, ids("b"), units),
+				Check:  resource.TestCheckResourceAttr(group, "attached_business_units.#", "1"),
+			},
+			{
+				Config: groupConfig("grp", true, ids("a"), units),
+				Check:  resource.TestCheckResourceAttrPair(group, "attached_business_units.0", "orcasecurity_business_unit.a", "id"),
+			},
+			{Config: groupConfig("grp", true, ids("a"), units), PlanOnly: true},
+			{
+				Config: groupConfig("grp-renamed", true, "", units),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(group, "name", prefix+"grp-renamed"),
+					resource.TestCheckResourceAttr(group, "attached_business_units.#", "0"),
+				),
+			},
+			{
+				Config: groupConfig("grp-renamed", false, "", units),
+				Check:  resource.TestCheckResourceAttr(group, "global_filter", "false"),
+			},
+		},
+	})
+}
+
+func TestAccBusinessUnitGroup_GlobalFilterMismatch(t *testing.T) {
+	units := memberUnit("a", "member-a", true)
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { orcasecurity.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config:      groupConfig("mismatch", false, ids("a"), units),
+				ExpectError: regexp.MustCompile(`(?is)Error creating business unit group.*(global|private|compatible)`),
+			},
+			{Config: groupConfig("mismatch", false, "", units)},
+			{
+				Config:      groupConfig("mismatch", false, ids("a"), units),
+				ExpectError: regexp.MustCompile(`(?is)Error updating business unit group members.*(global|private|compatible)`),
+			},
+		},
+	})
+}
+
+func TestAccBusinessUnitGroup_MemberEditKeepsMembership(t *testing.T) {
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { orcasecurity.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: groupConfig("keep", true, ids("a"), memberUnit("a", "member-a", true))},
+			{
+				Config: groupConfig("keep", true, ids("a"), memberUnit("a", "member-a-renamed", true)),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("orcasecurity_business_unit.a", "name", prefix+"member-a-renamed"),
+					resource.TestCheckResourceAttr(group, "attached_business_units.#", "1"),
+				),
+				ConfigPlanChecks: emptyPlan(),
+			},
+			{Config: groupConfig("keep", true, ids("a"), memberUnit("a", "member-a-renamed", true)), PlanOnly: true},
+		},
+	})
+}
+
+func TestAccBusinessUnitGroup_ImportIntoBusinessUnitFails(t *testing.T) {
+	units := memberUnit("imp", "import-target", true)
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { orcasecurity.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: groupConfig("imp", true, "", units)},
+			{
+				Config:       groupConfig("imp", true, "", units),
+				ResourceName: "orcasecurity_business_unit.imp",
+				ImportState:  true,
+				ImportStateIdFunc: func(s *terraform.State) (string, error) {
+					return s.RootModule().Resources[group].Primary.ID, nil
+				},
+				ExpectError: regexp.MustCompile(`orcasecurity_business_unit_group`),
+			},
+		},
+	})
+}
+
+func TestAccBusinessUnitGroup_DeleteDetachesMembers(t *testing.T) {
+	unit := memberUnit("a", "member-a", true)
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { orcasecurity.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: groupConfig("del", true, ids("a"), unit)},
+			{
+				Config: orcasecurity.TestProviderConfig + unit,
+				Check:  resource.TestCheckResourceAttrSet("orcasecurity_business_unit.a", "id"),
+			},
+			{Config: orcasecurity.TestProviderConfig + unit, PlanOnly: true},
+		},
+	})
+}
+
+func TestAccBusinessUnitGroup_DriftWhenMemberRemovedOutOfBand(t *testing.T) {
+	units := memberUnit("a", "member-a", true)
+	cfg := groupConfig("drift", true, ids("a"), units)
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { orcasecurity.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: cfg,
+				Check: func(s *terraform.State) error {
+					client := &api_client.APIClient{
+						APIEndpoint: os.Getenv("ORCASECURITY_API_ENDPOINT"),
+						APIToken:    os.Getenv("ORCASECURITY_API_TOKEN"),
+						HTTPClient:  http.DefaultClient,
+					}
+					return client.SetBusinessUnitGroupMembers(s.RootModule().Resources[group].Primary.ID, nil)
+				},
+				ExpectNonEmptyPlan: true,
+			},
+			{Config: cfg, PlanOnly: true, ExpectNonEmptyPlan: true},
+			{Config: cfg, Check: resource.TestCheckResourceAttr(group, "attached_business_units.#", "1")},
+		},
+	})
+}

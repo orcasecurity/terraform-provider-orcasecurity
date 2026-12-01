@@ -15,6 +15,7 @@ import (
 	"terraform-provider-orcasecurity/orcasecurity/azure_devops_template"
 	"terraform-provider-orcasecurity/orcasecurity/azure_sentinel"
 	"terraform-provider-orcasecurity/orcasecurity/business_unit"
+	"terraform-provider-orcasecurity/orcasecurity/business_unit_group"
 	"terraform-provider-orcasecurity/orcasecurity/cloudflare"
 	"terraform-provider-orcasecurity/orcasecurity/compliance_framework"
 	"terraform-provider-orcasecurity/orcasecurity/compliance_framework_selection"
@@ -291,6 +292,7 @@ func (p *orcasecurityProvider) Resources(_ context.Context) []func() resource.Re
 		add_users.NewAddUsersResource,
 		user_access.NewUserAccessResource,
 		business_unit.NewBusinessUnitResource,
+		business_unit_group.NewBusinessUnitGroupResource,
 		akamai.NewAkamaiResource,
 		azure_sentinel.NewAzureSentinelResource,
 		cloudflare.NewCloudflareResource,
