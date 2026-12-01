@@ -111,12 +111,12 @@ func TestAccBusinessUnitGroup_GlobalFilterMismatch(t *testing.T) {
 		Steps: []resource.TestStep{
 			{
 				Config:      groupConfig("mismatch", false, ids("a"), units),
-				ExpectError: regexp.MustCompile(`(?is)Error creating business unit group.*same\s+global_filter\s+as\s+the\s+group`),
+				ExpectError: regexp.MustCompile(`(?is)Incompatible business unit group.*same\s+global_filter\s+as\s+the\s+group`),
 			},
 			{Config: groupConfig("mismatch", false, "", units)},
 			{
 				Config:      groupConfig("mismatch", false, ids("a"), units),
-				ExpectError: regexp.MustCompile(`(?is)Error updating business unit group.*same\s+global_filter`),
+				ExpectError: regexp.MustCompile(`(?is)Incompatible business unit group.*same\s+global_filter`),
 			},
 		},
 	})
@@ -232,25 +232,39 @@ func TestAccBusinessUnitGroup_GlobalFilterFlipWithMemberSwap(t *testing.T) {
 				Config:      groupConfig("flip", false, ids("g"), units),
 				ExpectError: regexp.MustCompile(`(?is)same\s+global_filter\s+as\s+the\s+group`),
 			},
+			{
+				Config: groupConfig("flip", true, "", units),
+				Check: func(s *terraform.State) error {
+					id := s.RootModule().Resources[group].Primary.ID
+					client := acctest.APIClient(t)
+					got, err := client.GetBusinessUnitGroup(id)
+					if err != nil || got == nil || got.GlobalFilter == nil || !*got.GlobalFilter {
+						return fmt.Errorf("a rejected flip must leave global_filter true: %+v, %v", got, err)
+					}
+					members, err := client.ListBusinessUnitGroupMemberIDs(id)
+					if err != nil || len(members) != 0 {
+						return fmt.Errorf("a rejected flip must leave the members unchanged: %v, %v", members, err)
+					}
+					return nil
+				},
+			},
 		},
 	})
 }
 
 func orgMemberEmail(t *testing.T) string {
 	t.Helper()
-	resp, err := acctest.APIClient(t).Get("/api/users?limit=1")
+	users, err := acctest.APIClient(t).ListUsers()
 	if err != nil {
 		t.Fatalf("listing org users: %v", err)
 	}
-	var users struct {
-		Data []struct {
-			Email string `json:"email"`
-		} `json:"data"`
+	for _, user := range users {
+		if user.Email != "" {
+			return user.Email
+		}
 	}
-	if err := resp.ReadJSON(&users); err != nil || len(users.Data) == 0 || users.Data[0].Email == "" {
-		t.Fatalf("no org member email available: %v", err)
-	}
-	return users.Data[0].Email
+	t.Fatal("the lab organization has no member with an email to use as a contact")
+	return ""
 }
 
 func TestAccBusinessUnitGroup_RenameKeepsContactDetails(t *testing.T) {

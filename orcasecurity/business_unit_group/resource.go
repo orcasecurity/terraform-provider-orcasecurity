@@ -214,6 +214,17 @@ func (r *businessUnitGroupResource) Update(ctx context.Context, req resource.Upd
 		v := plan.GlobalFilter.ValueBool()
 		step.globalFilter = &v
 	}
+	if step.globalFilter != nil && (step.flipped || step.membersChanged) {
+		problems, err := incompatibilities(r.apiClient, id, *step.globalFilter, plannedMembers)
+		if err != nil {
+			resp.Diagnostics.AddError("Error updating business unit group", "Could not check the members before updating: "+err.Error())
+			return
+		}
+		if len(problems) > 0 {
+			resp.Diagnostics.AddError("Incompatible business unit group", incompatibilityError(*step.globalFilter, problems))
+			return
+		}
+	}
 	if err := step.apply(r.apiClient, id); err != nil {
 		resp.Diagnostics.AddError("Error updating business unit group", err.Error())
 		return
@@ -256,28 +267,44 @@ func (u groupUpdate) apply(client *api_client.APIClient, id string) error {
 			return fmt.Errorf("could not detach the current members before changing global_filter: %w", err)
 		}
 	}
-	if u.nameChanged || u.flipped {
-		if _, err := client.UpdateBusinessUnitGroup(id, api_client.BusinessUnitGroup{Name: u.name, GlobalFilter: u.globalFilter}); err != nil {
-			if !detached {
-				return fmt.Errorf("could not update business unit group: %w", err)
-			}
-			if restoreErr := client.SetBusinessUnitGroupMembers(id, u.currentMembers); restoreErr != nil {
-				return fmt.Errorf("the global_filter change was rejected (%w) and restoring the members failed (%v); these members are detached, re-add them with attached_business_units: %s", err, restoreErr, strings.Join(u.currentMembers, ", "))
-			}
-			return fmt.Errorf("the global_filter change was rejected and the previous members were restored. If this group is nested, its parent group must have the same global_filter: %w", err)
-		}
+	if err := u.updateAttributes(client, id, detached); err != nil {
+		return err
 	}
-	refill := u.membersChanged || u.flipped
-	if u.flipped && len(u.plannedMembers) == 0 || !refill {
+	return u.attachPlannedMembers(client, id, detached)
+}
+
+func (u groupUpdate) updateAttributes(client *api_client.APIClient, id string, detached bool) error {
+	if !u.nameChanged && !u.flipped {
 		return nil
 	}
-	if err := client.SetBusinessUnitGroupMembers(id, u.plannedMembers); err != nil {
-		if detached {
-			return fmt.Errorf("global_filter is now %s but the members could not be attached: all members must have the same global_filter as the group. These members are detached: %s. Set attached_business_units to members that match the new global_filter and apply again: %w", u.globalFilterText(), strings.Join(u.currentMembers, ", "), err)
-		}
-		return fmt.Errorf("could not set the members of the group: all members must have the same global_filter as the group (the group's global_filter is now %s): %w", u.globalFilterText(), err)
+	_, err := client.UpdateBusinessUnitGroup(id, api_client.BusinessUnitGroup{Name: u.name, GlobalFilter: u.globalFilter})
+	if err == nil {
+		return nil
 	}
-	return nil
+	if !detached {
+		return fmt.Errorf("could not update business unit group: %w", err)
+	}
+	if restoreErr := client.SetBusinessUnitGroupMembers(id, u.currentMembers); restoreErr != nil {
+		return fmt.Errorf("the global_filter change failed (%w) and restoring the members failed (%v). The group's global_filter may already be the new value. These members are detached: %s. Run terraform plan to refresh, then set attached_business_units to members that match the group's current global_filter", err, restoreErr, strings.Join(u.currentMembers, ", "))
+	}
+	return fmt.Errorf("the global_filter change was rejected and the previous members were restored. If this group is nested, its parent group must have the same global_filter: %w", err)
+}
+
+func (u groupUpdate) attachPlannedMembers(client *api_client.APIClient, id string, detached bool) error {
+	if !u.membersChanged && !u.flipped {
+		return nil
+	}
+	if u.flipped && len(u.plannedMembers) == 0 {
+		return nil
+	}
+	err := client.SetBusinessUnitGroupMembers(id, u.plannedMembers)
+	if err == nil {
+		return nil
+	}
+	if detached {
+		return fmt.Errorf("global_filter is now %s but the members could not be attached: all members must have the same global_filter as the group. These members are detached: %s. Set attached_business_units to members that match the new global_filter and apply again: %w", u.globalFilterText(), strings.Join(u.currentMembers, ", "), err)
+	}
+	return fmt.Errorf("could not set the members of the group: all members must have the same global_filter as the group (the group's global_filter is now %s): %w", u.globalFilterText(), err)
 }
 
 func (u groupUpdate) globalFilterText() string {
