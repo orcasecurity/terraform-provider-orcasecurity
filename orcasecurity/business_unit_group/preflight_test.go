@@ -244,3 +244,13 @@ func TestPreflightStrictRefusesIncompleteHierarchy(t *testing.T) {
 		})
 	}
 }
+
+func TestPreflightNamesTheGroupWhenItIsNotVisible(t *testing.T) {
+	var writes int
+	var diags diag.Diagnostics
+	body := `{"data":[{"id":"m","global_filter":true}]}`
+	writeCountingResourceWith(200, body, &writes).preflight("g1", true, []string{"m"}, true, &diags)
+	if !diags.HasError() || !strings.Contains(diags[0].Detail(), "the group itself") || strings.Contains(diags[0].Detail(), "parent group") {
+		t.Errorf("diags = %v", diags)
+	}
+}

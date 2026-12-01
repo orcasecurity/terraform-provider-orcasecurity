@@ -206,18 +206,7 @@ func (r *businessUnitGroupResource) Update(ctx context.Context, req resource.Upd
 		return
 	}
 
-	step := groupUpdate{
-		name:           plan.Name.ValueString(),
-		nameChanged:    !plan.Name.Equal(state.Name),
-		flipped:        !plan.GlobalFilter.IsNull() && !plan.GlobalFilter.IsUnknown() && !plan.GlobalFilter.Equal(state.GlobalFilter),
-		membersChanged: !plan.AttachedBusinessUnits.Equal(state.AttachedBusinessUnits),
-		currentMembers: currentMembers,
-		plannedMembers: plannedMembers,
-	}
-	if !plan.GlobalFilter.IsNull() && !plan.GlobalFilter.IsUnknown() {
-		v := plan.GlobalFilter.ValueBool()
-		step.globalFilter = &v
-	}
+	step := newGroupUpdate(plan, state, currentMembers, plannedMembers)
 	if step.globalFilter != nil && (step.flipped || step.membersChanged) &&
 		!r.preflight(id, *step.globalFilter, plannedMembers, step.flipped, &resp.Diagnostics) {
 		return
@@ -253,6 +242,8 @@ type groupUpdate struct {
 	membersChanged bool
 	currentMembers []string
 	plannedMembers []string
+	priorName      string
+	priorGlobal    *bool
 }
 
 func (u groupUpdate) apply(client *api_client.APIClient, id string) error {
@@ -297,9 +288,19 @@ func (u groupUpdate) attachPlannedMembers(client *api_client.APIClient, id strin
 		return nil
 	}
 	if detached {
+		if u.revert(client, id) == nil {
+			return fmt.Errorf("the members could not be attached, so the group was rolled back to its previous name, global_filter and members: %w", err)
+		}
 		return fmt.Errorf("global_filter is now %s but the members could not be attached: all members must have the same global_filter as the group. These members are detached: %s. Set attached_business_units to members that match the new global_filter and apply again: %w", u.globalFilterText(), strings.Join(u.currentMembers, ", "), err)
 	}
 	return fmt.Errorf("could not set the members of the group: all members must have the same global_filter as the group (the group's global_filter is now %s): %w", u.globalFilterText(), err)
+}
+
+func (u groupUpdate) revert(client *api_client.APIClient, id string) error {
+	if _, err := client.UpdateBusinessUnitGroup(id, api_client.BusinessUnitGroup{Name: u.priorName, GlobalFilter: u.priorGlobal}); err != nil {
+		return err
+	}
+	return client.SetBusinessUnitGroupMembers(id, u.currentMembers)
 }
 
 func (u groupUpdate) globalFilterText() string {
@@ -307,4 +308,25 @@ func (u groupUpdate) globalFilterText() string {
 		return "unchanged"
 	}
 	return fmt.Sprintf("%t", *u.globalFilter)
+}
+
+func newGroupUpdate(plan, state businessUnitGroupModel, currentMembers, plannedMembers []string) groupUpdate {
+	step := groupUpdate{
+		name:           plan.Name.ValueString(),
+		nameChanged:    !plan.Name.Equal(state.Name),
+		flipped:        !plan.GlobalFilter.IsNull() && !plan.GlobalFilter.IsUnknown() && !plan.GlobalFilter.Equal(state.GlobalFilter),
+		membersChanged: !plan.AttachedBusinessUnits.Equal(state.AttachedBusinessUnits),
+		priorName:      state.Name.ValueString(),
+		currentMembers: currentMembers,
+		plannedMembers: plannedMembers,
+	}
+	if !state.GlobalFilter.IsNull() && !state.GlobalFilter.IsUnknown() {
+		prior := state.GlobalFilter.ValueBool()
+		step.priorGlobal = &prior
+	}
+	if !plan.GlobalFilter.IsNull() && !plan.GlobalFilter.IsUnknown() {
+		v := plan.GlobalFilter.ValueBool()
+		step.globalFilter = &v
+	}
+	return step
 }

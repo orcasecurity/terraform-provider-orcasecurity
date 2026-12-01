@@ -52,7 +52,10 @@ func TestRefreshRejectsNonGroup(t *testing.T) {
 	}
 }
 
-const attrsFalse = "ATTRS false"
+const (
+	attrsFalse = "ATTRS false"
+	membersP   = `MEMBERS ["p"]`
+)
 
 const groupResponse = `{"data":{"id":"g1","name":"g","bu_type":"filter_group"}}`
 
@@ -107,7 +110,7 @@ func TestUpdateOrderOnGlobalFilterFlip(t *testing.T) {
 	}{
 		"flip with member swap": {
 			groupUpdate{name: "g", globalFilter: &no, flipped: true, membersChanged: true, currentMembers: []string{"a"}, plannedMembers: []string{"p"}},
-			[]string{"MEMBERS []", attrsFalse, `MEMBERS ["p"]`},
+			[]string{"MEMBERS []", attrsFalse, membersP},
 		},
 		"flip to empty": {
 			groupUpdate{name: "g", globalFilter: &yes, flipped: true, membersChanged: true, currentMembers: []string{"a"}},
@@ -115,11 +118,11 @@ func TestUpdateOrderOnGlobalFilterFlip(t *testing.T) {
 		},
 		"flip of an empty group with members added": {
 			groupUpdate{name: "g", globalFilter: &no, flipped: true, membersChanged: true, plannedMembers: []string{"p"}},
-			[]string{attrsFalse, `MEMBERS ["p"]`},
+			[]string{attrsFalse, membersP},
 		},
 		"members only": {
 			groupUpdate{name: "g", membersChanged: true, currentMembers: []string{"a"}, plannedMembers: []string{"p"}},
-			[]string{`MEMBERS ["p"]`},
+			[]string{membersP},
 		},
 		"rename only": {
 			groupUpdate{name: "g", nameChanged: true, currentMembers: []string{"a"}, plannedMembers: []string{"a"}},
@@ -135,8 +138,8 @@ func TestUpdateOrderOnGlobalFilterFlip(t *testing.T) {
 }
 
 func TestFailedFlipRestoresOrNamesDetachedMembers(t *testing.T) {
-	no := false
-	flip := groupUpdate{name: "g", globalFilter: &no, flipped: true, membersChanged: true, currentMembers: []string{"a", "b"}, plannedMembers: []string{"p"}}
+	no, yes := false, true
+	flip := groupUpdate{name: "g", priorName: "g", priorGlobal: &yes, globalFilter: &no, flipped: true, membersChanged: true, currentMembers: []string{"a", "b"}, plannedMembers: []string{"p"}}
 	restored := []string{`MEMBERS []`, attrsFalse, `MEMBERS ["a","b"]`}
 	cases := map[string]struct {
 		reject  func(isMembers bool, body string) bool
@@ -151,9 +154,15 @@ func TestFailedFlipRestoresOrNamesDetachedMembers(t *testing.T) {
 			func(isMembers bool, body string) bool { return !isMembers || strings.Contains(body, `"a"`) },
 			restored, "may already be the new value. These members are detached: a, b. Run terraform plan",
 		},
-		"final members rejected lists detached members": {
+		"final members rejected rolls the group back": {
 			func(isMembers bool, body string) bool { return isMembers && strings.Contains(body, `"p"`) },
-			[]string{`MEMBERS []`, attrsFalse, `MEMBERS ["p"]`}, "same global_filter as the group. These members are detached: a, b. Set attached_business_units",
+			[]string{`MEMBERS []`, attrsFalse, membersP, "ATTRS true", `MEMBERS ["a","b"]`}, "rolled back to its previous name, global_filter and members",
+		},
+		"final members rejected and rollback rejected lists detached members": {
+			func(isMembers bool, body string) bool {
+				return isMembers && strings.Contains(body, `"p"`) || !isMembers && strings.Contains(body, `"global_filter":true`)
+			},
+			[]string{`MEMBERS []`, attrsFalse, membersP, "ATTRS true"}, "same global_filter as the group. These members are detached: a, b. Set attached_business_units",
 		},
 	}
 	for name, tc := range cases {

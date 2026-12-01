@@ -16,6 +16,11 @@ import (
 const (
 	group  = "orcasecurity_business_unit_group.test"
 	prefix = "tf-acc-bug-"
+
+	membersCountAttr = "attached_business_units.#"
+	globalFilterAttr = "global_filter"
+	memberAName      = "member-a"
+	mismatchName     = "mismatch"
 )
 
 func memberUnit(key, name string, global bool) string {
@@ -40,7 +45,7 @@ resource "orcasecurity_business_unit_group" "test" {
 }
 
 func twoUnits() string {
-	return memberUnit("a", "member-a", true) + memberUnit("b", "member-b", true)
+	return memberUnit("a", memberAName, true) + memberUnit("b", "member-b", true)
 }
 
 func ids(keys ...string) string {
@@ -68,20 +73,20 @@ func TestAccBusinessUnitGroup_Lifecycle(t *testing.T) {
 				Config: groupConfig("grp", true, ids("a"), units),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(group, "name", prefix+"grp"),
-					resource.TestCheckResourceAttr(group, "global_filter", "true"),
-					resource.TestCheckResourceAttr(group, "attached_business_units.#", "1"),
+					resource.TestCheckResourceAttr(group, globalFilterAttr, "true"),
+					resource.TestCheckResourceAttr(group, membersCountAttr, "1"),
 				),
 				ConfigPlanChecks: emptyPlan(),
 			},
 			{ResourceName: group, ImportState: true, ImportStateVerify: true},
 			{
 				Config: groupConfig("grp", true, ids("a", "b"), units),
-				Check:  resource.TestCheckResourceAttr(group, "attached_business_units.#", "2"),
+				Check:  resource.TestCheckResourceAttr(group, membersCountAttr, "2"),
 			},
 			{Config: groupConfig("grp", true, ids("a", "b"), units), PlanOnly: true},
 			{
 				Config: groupConfig("grp", true, ids("b"), units),
-				Check:  resource.TestCheckResourceAttr(group, "attached_business_units.#", "1"),
+				Check:  resource.TestCheckResourceAttr(group, membersCountAttr, "1"),
 			},
 			{
 				Config: groupConfig("grp", true, ids("a"), units),
@@ -92,30 +97,30 @@ func TestAccBusinessUnitGroup_Lifecycle(t *testing.T) {
 				Config: groupConfig("grp-renamed", true, "", units),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(group, "name", prefix+"grp-renamed"),
-					resource.TestCheckResourceAttr(group, "attached_business_units.#", "0"),
+					resource.TestCheckResourceAttr(group, membersCountAttr, "0"),
 				),
 			},
 			{
 				Config: groupConfig("grp-renamed", false, "", units),
-				Check:  resource.TestCheckResourceAttr(group, "global_filter", "false"),
+				Check:  resource.TestCheckResourceAttr(group, globalFilterAttr, "false"),
 			},
 		},
 	})
 }
 
 func TestAccBusinessUnitGroup_GlobalFilterMismatch(t *testing.T) {
-	units := memberUnit("a", "member-a", true)
+	units := memberUnit("a", memberAName, true)
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { orcasecurity.TestAccPreCheck(t) },
 		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
-				Config:      groupConfig("mismatch", false, ids("a"), units),
+				Config:      groupConfig(mismatchName, false, ids("a"), units),
 				ExpectError: regexp.MustCompile(`(?is)Incompatible business unit group.*same\s+global_filter\s+as\s+the\s+group`),
 			},
-			{Config: groupConfig("mismatch", false, "", units)},
+			{Config: groupConfig(mismatchName, false, "", units)},
 			{
-				Config:      groupConfig("mismatch", false, ids("a"), units),
+				Config:      groupConfig(mismatchName, false, ids("a"), units),
 				ExpectError: regexp.MustCompile(`(?is)Incompatible business unit group.*same\s+global_filter`),
 			},
 		},
@@ -127,12 +132,12 @@ func TestAccBusinessUnitGroup_MemberEditKeepsMembership(t *testing.T) {
 		PreCheck:                 func() { orcasecurity.TestAccPreCheck(t) },
 		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
-			{Config: groupConfig("keep", true, ids("a"), memberUnit("a", "member-a", true))},
+			{Config: groupConfig("keep", true, ids("a"), memberUnit("a", memberAName, true))},
 			{
 				Config: groupConfig("keep", true, ids("a"), memberUnit("a", "member-a-renamed", true)),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("orcasecurity_business_unit.a", "name", prefix+"member-a-renamed"),
-					resource.TestCheckResourceAttr(group, "attached_business_units.#", "1"),
+					resource.TestCheckResourceAttr(group, membersCountAttr, "1"),
 				),
 				ConfigPlanChecks: emptyPlan(),
 			},
@@ -162,7 +167,7 @@ func TestAccBusinessUnitGroup_ImportIntoBusinessUnitFails(t *testing.T) {
 }
 
 func TestAccBusinessUnitGroup_DeleteDetachesMembers(t *testing.T) {
-	unit := memberUnit("a", "member-a", true)
+	unit := memberUnit("a", memberAName, true)
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { orcasecurity.TestAccPreCheck(t) },
 		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
@@ -187,7 +192,7 @@ func TestAccBusinessUnitGroup_DeleteDetachesMembers(t *testing.T) {
 }
 
 func TestAccBusinessUnitGroup_DriftWhenMemberRemovedOutOfBand(t *testing.T) {
-	units := memberUnit("a", "member-a", true)
+	units := memberUnit("a", memberAName, true)
 	cfg := groupConfig("drift", true, ids("a"), units)
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { orcasecurity.TestAccPreCheck(t) },
@@ -201,7 +206,7 @@ func TestAccBusinessUnitGroup_DriftWhenMemberRemovedOutOfBand(t *testing.T) {
 				ExpectNonEmptyPlan: true,
 			},
 			{Config: cfg, PlanOnly: true, ExpectNonEmptyPlan: true},
-			{Config: cfg, Check: resource.TestCheckResourceAttr(group, "attached_business_units.#", "1")},
+			{Config: cfg, Check: resource.TestCheckResourceAttr(group, membersCountAttr, "1")},
 		},
 	})
 }
@@ -216,7 +221,7 @@ func TestAccBusinessUnitGroup_GlobalFilterFlipWithMemberSwap(t *testing.T) {
 			{
 				Config: groupConfig("flip", false, ids("p"), units),
 				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttr(group, "global_filter", "false"),
+					resource.TestCheckResourceAttr(group, globalFilterAttr, "false"),
 					resource.TestCheckResourceAttrPair(group, "attached_business_units.0", "orcasecurity_business_unit.p", "id"),
 				),
 				ConfigPlanChecks: emptyPlan(),
@@ -224,8 +229,8 @@ func TestAccBusinessUnitGroup_GlobalFilterFlipWithMemberSwap(t *testing.T) {
 			{
 				Config: groupConfig("flip", true, "", units),
 				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttr(group, "global_filter", "true"),
-					resource.TestCheckResourceAttr(group, "attached_business_units.#", "0"),
+					resource.TestCheckResourceAttr(group, globalFilterAttr, "true"),
+					resource.TestCheckResourceAttr(group, membersCountAttr, "0"),
 				),
 			},
 			{
@@ -263,7 +268,7 @@ func orgMemberEmail(t *testing.T) string {
 			return user.Email
 		}
 	}
-	t.Fatal("the lab organization has no member with an email to use as a contact")
+	t.Fatal("the test organization has no member with an email to use as a contact")
 	return ""
 }
 
@@ -310,7 +315,7 @@ func TestAccBusinessUnitGroup_MemberFlipAndJoinInOneApply(t *testing.T) {
 			{Config: groupConfig("joinflip", true, "", memberUnit("x", "flip-member", false))},
 			{
 				Config:           groupConfig("joinflip", true, ids("x"), memberUnit("x", "flip-member", true)),
-				Check:            resource.TestCheckResourceAttr(group, "attached_business_units.#", "1"),
+				Check:            resource.TestCheckResourceAttr(group, membersCountAttr, "1"),
 				ConfigPlanChecks: emptyPlan(),
 			},
 		},
