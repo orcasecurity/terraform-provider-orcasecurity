@@ -301,3 +301,18 @@ func TestAccBusinessUnitGroup_RenameKeepsContactDetails(t *testing.T) {
 		},
 	})
 }
+
+func TestAccBusinessUnitGroup_MemberFlipAndJoinInOneApply(t *testing.T) {
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { orcasecurity.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: groupConfig("joinflip", true, "", memberUnit("x", "flip-member", false))},
+			{
+				Config:           groupConfig("joinflip", true, ids("x"), memberUnit("x", "flip-member", true)),
+				Check:            resource.TestCheckResourceAttr(group, "attached_business_units.#", "1"),
+				ConfigPlanChecks: emptyPlan(),
+			},
+		},
+	})
+}

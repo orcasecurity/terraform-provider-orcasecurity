@@ -148,9 +148,13 @@ func (r *businessUnitGroupResource) Create(ctx context.Context, req resource.Cre
 	}
 
 	data := api_client.BusinessUnitGroup{Name: plan.Name.ValueString(), AttachedBusinessUnits: members}
+	global := true
 	if !plan.GlobalFilter.IsNull() && !plan.GlobalFilter.IsUnknown() {
-		v := plan.GlobalFilter.ValueBool()
-		data.GlobalFilter = &v
+		global = plan.GlobalFilter.ValueBool()
+		data.GlobalFilter = &global
+	}
+	if !r.preflight("", global, members, &resp.Diagnostics) {
+		return
 	}
 
 	created, err := createrecovery.Run(ctx, r.apiClient.BusinessUnitGroupCreateOp(data), &resp.Diagnostics)
@@ -214,16 +218,9 @@ func (r *businessUnitGroupResource) Update(ctx context.Context, req resource.Upd
 		v := plan.GlobalFilter.ValueBool()
 		step.globalFilter = &v
 	}
-	if step.globalFilter != nil && (step.flipped || step.membersChanged) {
-		problems, err := incompatibilities(r.apiClient, id, *step.globalFilter, plannedMembers)
-		if err != nil {
-			resp.Diagnostics.AddError("Error updating business unit group", "Could not check the members before updating: "+err.Error())
-			return
-		}
-		if len(problems) > 0 {
-			resp.Diagnostics.AddError("Incompatible business unit group", incompatibilityError(*step.globalFilter, problems))
-			return
-		}
+	if step.globalFilter != nil && (step.flipped || step.membersChanged) &&
+		!r.preflight(id, *step.globalFilter, plannedMembers, &resp.Diagnostics) {
+		return
 	}
 	if err := step.apply(r.apiClient, id); err != nil {
 		resp.Diagnostics.AddError("Error updating business unit group", err.Error())
@@ -258,8 +255,6 @@ type groupUpdate struct {
 	plannedMembers []string
 }
 
-// A group only accepts members with its own global_filter, so a flip empties the group first and
-// refills it afterwards.
 func (u groupUpdate) apply(client *api_client.APIClient, id string) error {
 	detached := u.flipped && len(u.currentMembers) > 0
 	if detached {

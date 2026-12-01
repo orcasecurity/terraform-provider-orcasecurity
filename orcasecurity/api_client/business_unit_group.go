@@ -33,6 +33,18 @@ func (client *APIClient) GetBusinessUnitGroup(id string) (*BusinessUnitGroup, er
 	return readData[BusinessUnitGroup](resp)
 }
 
+func (client *APIClient) ListBusinessUnitIndex() (map[string]BusinessUnitGroup, error) {
+	all, err := paginateOffset[BusinessUnitGroup](client, "/api/business_units", nil, 300, 500)
+	if err != nil {
+		return nil, err
+	}
+	index := make(map[string]BusinessUnitGroup, len(all))
+	for _, bu := range all {
+		index[bu.ID] = bu
+	}
+	return index, nil
+}
+
 func (client *APIClient) ListBusinessUnitGroupMemberIDs(groupID string) ([]string, error) {
 	all, err := paginateOffset[BusinessUnitGroup](client, "/api/business_units", nil, 300, 500)
 	if err != nil {

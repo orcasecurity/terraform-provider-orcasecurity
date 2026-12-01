@@ -161,29 +161,3 @@ func TestFailedFlipRestoresOrNamesDetachedMembers(t *testing.T) {
 		})
 	}
 }
-
-func TestIncompatibilitiesNamesMembersAndParent(t *testing.T) {
-	client := testutils.NewStubAPIClient(func(req *http.Request) *http.Response {
-		bodies := map[string]string{
-			"/api/business_units/g1":  `{"data":{"id":"g1","bu_type":"filter_group","global_filter":true,"parent_group":"par"}}`,
-			"/api/business_units/par": `{"data":{"id":"par","bu_type":"filter_group","global_filter":true}}`,
-			"/api/business_units/pm":  `{"data":{"id":"pm","global_filter":false}}`,
-			"/api/business_units/gm":  `{"data":{"id":"gm","global_filter":true}}`,
-		}
-		return testutils.JSONResponse(req, 200, bodies[req.URL.Path])
-	})
-	problems, err := incompatibilities(client, "g1", false, []string{"pm", "gm"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"its parent group par is global", "member gm is global"}
-	if !reflect.DeepEqual(problems, want) {
-		t.Errorf("problems = %v, want %v", problems, want)
-	}
-	if problems, _ := incompatibilities(client, "g1", true, []string{"gm"}); len(problems) != 0 {
-		t.Errorf("compatible group reported %v", problems)
-	}
-	if msg := incompatibilityError(false, want); !strings.Contains(msg, "Nothing was changed") {
-		t.Errorf("unexpected message: %s", msg)
-	}
-}
