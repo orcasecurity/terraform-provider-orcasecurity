@@ -158,11 +158,17 @@ func TestFailedFlipRestoresOrNamesDetachedMembers(t *testing.T) {
 			func(isMembers bool, body string) bool { return isMembers && strings.Contains(body, `"p"`) },
 			[]string{`MEMBERS []`, attrsFalse, membersP, "ATTRS true", `MEMBERS ["a","b"]`}, "rolled back to its previous name, global_filter and members",
 		},
-		"final members rejected and rollback rejected lists detached members": {
+		"rollback attributes rejected keeps the new global_filter": {
 			func(isMembers bool, body string) bool {
 				return isMembers && strings.Contains(body, `"p"`) || !isMembers && strings.Contains(body, `"global_filter":true`)
 			},
-			[]string{`MEMBERS []`, attrsFalse, membersP, "ATTRS true"}, "same global_filter as the group. These members are detached: a, b. Set attached_business_units",
+			[]string{`MEMBERS []`, attrsFalse, membersP, "ATTRS true"}, "still has its new global_filter (false) and name; these members are detached: a, b. Run terraform refresh or plan",
+		},
+		"rollback reattach rejected restores the attributes": {
+			func(isMembers bool, body string) bool {
+				return isMembers && (strings.Contains(body, `"p"`) || strings.Contains(body, `"a"`))
+			},
+			[]string{`MEMBERS []`, attrsFalse, membersP, "ATTRS true", `MEMBERS ["a","b"]`}, "previous name and global_filter were restored but these members are detached: a, b. Run terraform refresh",
 		},
 	}
 	for name, tc := range cases {
@@ -170,5 +176,36 @@ func TestFailedFlipRestoresOrNamesDetachedMembers(t *testing.T) {
 			client, got := recordingClient(t, tc.reject)
 			assertFlip(t, flip.apply(client, "g1"), got, tc.want, tc.errText)
 		})
+	}
+}
+
+func TestFailedFlipOfAnEmptyGroupRollsBackTheAttributes(t *testing.T) {
+	no, yes := false, true
+	flip := groupUpdate{name: "g", priorName: "g", priorGlobal: &yes, globalFilter: &no, flipped: true, membersChanged: true, plannedMembers: []string{"p"}}
+	client, got := recordingClient(t, func(isMembers bool, _ string) bool { return isMembers })
+	assertFlip(t, flip.apply(client, "g1"), got, []string{attrsFalse, membersP, "ATTRS true"}, "rolled back to its previous name, global_filter and members")
+}
+
+func TestRollbackSendsTheNameOnlyWhenItChanged(t *testing.T) {
+	yes, no := true, false
+	flip := groupUpdate{name: "new", priorName: "old", priorGlobal: &yes, globalFilter: &no, nameChanged: true, flipped: true, membersChanged: true, plannedMembers: []string{"p"}}
+	var bodies []string
+	client := testutils.NewStubAPIClient(func(req *http.Request) *http.Response {
+		_, isMembers, body := recordCall(req)
+		bodies = append(bodies, body)
+		if isMembers {
+			return testutils.JSONResponse(req, 400, `{"message":"rejected"}`)
+		}
+		return testutils.JSONResponse(req, 200, groupResponse)
+	})
+	_ = flip.apply(client, "g1")
+	if len(bodies) != 3 || !strings.Contains(bodies[2], `"name":"old"`) || !strings.Contains(bodies[2], `"global_filter":true`) {
+		t.Errorf("bodies = %v", bodies)
+	}
+	flip.nameChanged = false
+	bodies = nil
+	_ = flip.apply(client, "g1")
+	if len(bodies) != 3 || strings.Contains(bodies[2], `"name"`) {
+		t.Errorf("name must not be sent when it did not change: %v", bodies)
 	}
 }

@@ -2,6 +2,7 @@ package business_unit_group
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -256,7 +257,7 @@ func (u groupUpdate) apply(client *api_client.APIClient, id string) error {
 	if err := u.updateAttributes(client, id, detached); err != nil {
 		return err
 	}
-	return u.attachPlannedMembers(client, id, detached)
+	return u.attachPlannedMembers(client, id)
 }
 
 func (u groupUpdate) updateAttributes(client *api_client.APIClient, id string, detached bool) error {
@@ -276,7 +277,7 @@ func (u groupUpdate) updateAttributes(client *api_client.APIClient, id string, d
 	return fmt.Errorf("the global_filter change was rejected and the previous members were restored. If this group is nested, its parent group must have the same global_filter: %w", err)
 }
 
-func (u groupUpdate) attachPlannedMembers(client *api_client.APIClient, id string, detached bool) error {
+func (u groupUpdate) attachPlannedMembers(client *api_client.APIClient, id string) error {
 	if !u.membersChanged && !u.flipped {
 		return nil
 	}
@@ -287,20 +288,33 @@ func (u groupUpdate) attachPlannedMembers(client *api_client.APIClient, id strin
 	if err == nil {
 		return nil
 	}
-	if detached {
-		if u.revert(client, id) == nil {
-			return fmt.Errorf("the members could not be attached, so the group was rolled back to its previous name, global_filter and members: %w", err)
-		}
-		return fmt.Errorf("global_filter is now %s but the members could not be attached: all members must have the same global_filter as the group. These members are detached: %s. Set attached_business_units to members that match the new global_filter and apply again: %w", u.globalFilterText(), strings.Join(u.currentMembers, ", "), err)
+	if u.flipped {
+		return u.rollback(client, id, err)
 	}
 	return fmt.Errorf("could not set the members of the group: all members must have the same global_filter as the group (the group's global_filter is now %s): %w", u.globalFilterText(), err)
 }
 
-func (u groupUpdate) revert(client *api_client.APIClient, id string) error {
-	if _, err := client.UpdateBusinessUnitGroup(id, api_client.BusinessUnitGroup{Name: u.priorName, GlobalFilter: u.priorGlobal}); err != nil {
-		return err
+func (u groupUpdate) detachedText() string {
+	if len(u.currentMembers) == 0 {
+		return "no members were detached"
 	}
-	return client.SetBusinessUnitGroupMembers(id, u.currentMembers)
+	return "these members are detached: " + strings.Join(u.currentMembers, ", ")
+}
+
+func (u groupUpdate) rollback(client *api_client.APIClient, id string, attachErr error) error {
+	revert := api_client.BusinessUnitGroup{GlobalFilter: u.priorGlobal}
+	if u.nameChanged {
+		revert.Name = u.priorName
+	}
+	if _, err := client.UpdateBusinessUnitGroup(id, revert); err != nil {
+		return fmt.Errorf("the members could not be attached and rolling back failed, so the group still has its new global_filter (%s) and name; %s. Run terraform refresh or plan before choosing members: %w", u.globalFilterText(), u.detachedText(), errors.Join(attachErr, err))
+	}
+	if len(u.currentMembers) > 0 {
+		if err := client.SetBusinessUnitGroupMembers(id, u.currentMembers); err != nil {
+			return fmt.Errorf("the members could not be attached; the group's previous name and global_filter were restored but %s. Run terraform refresh, then set attached_business_units to members that match the restored global_filter: %w", u.detachedText(), errors.Join(attachErr, err))
+		}
+	}
+	return fmt.Errorf("the members could not be attached, so the group was rolled back to its previous name, global_filter and members: %w", attachErr)
 }
 
 func (u groupUpdate) globalFilterText() string {
