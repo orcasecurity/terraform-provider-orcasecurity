@@ -355,6 +355,9 @@ func (u groupUpdate) rollback(client *api_client.APIClient, id string, attachErr
 	if err != nil {
 		return fmt.Errorf("the members could not be attached; rolled back the group's previous %s, but %s. Run terraform refresh, then set attached_business_units to members that match the restored global_filter: %w", u.revertedText(), u.detachedText(), errors.Join(attachErr, err))
 	}
+	if len(skipped) == len(u.currentMembers) {
+		return fmt.Errorf("the members could not be attached; the group was rolled back to its previous %s, but no members were re-attached because they moved to another group meanwhile: %s: %w", u.revertedText(), strings.Join(skipped, ", "), attachErr)
+	}
 	return fmt.Errorf("the members could not be attached, so the group was rolled back to its previous %s and members%s: %w", u.revertedText(), skippedText(skipped), attachErr)
 }
 

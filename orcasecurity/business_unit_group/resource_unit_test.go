@@ -56,8 +56,9 @@ func TestRefreshRejectsNonGroup(t *testing.T) {
 }
 
 const (
-	attrsFalse = "ATTRS false"
-	membersP   = `MEMBERS ["p"]`
+	createdPath = "/api/business_units/created-1"
+	attrsFalse  = "ATTRS false"
+	membersP    = `MEMBERS ["p"]`
 )
 
 const groupResponse = `{"data":{"id":"g1","name":"g","bu_type":"filter_group"}}`
@@ -232,13 +233,13 @@ func createWithReadFailure(t *testing.T, failing func(req *http.Request) *http.R
 		if req.Method == http.MethodPost {
 			return testutils.JSONResponse(req, 201, `{"data":{"id":"created-1","name":"g","bu_type":"filter_group","global_filter":true}}`)
 		}
-		if req.URL.Path == "/api/business_units/created-1" {
+		if req.URL.Path == createdPath {
 			reads++
 		}
 		if resp := failing(req); resp != nil {
 			return resp
 		}
-		if req.URL.Path == "/api/business_units/created-1" {
+		if req.URL.Path == createdPath {
 			return testutils.JSONResponse(req, 200, `{"data":{"id":"created-1","name":"g","bu_type":"filter_group","global_filter":true}}`)
 		}
 		return testutils.JSONResponse(req, 200, `{"data":[]}`)
@@ -265,7 +266,7 @@ func assertCreatedIDKept(t *testing.T, resp resource.CreateResponse) {
 
 func TestCreateKeepsTheCreatedIDWhenItCannotBeReadBack(t *testing.T) {
 	resp, slept, reads := createWithReadFailure(t, func(req *http.Request) *http.Response {
-		if req.URL.Path == "/api/business_units/created-1" {
+		if req.URL.Path == createdPath {
 			return testutils.JSONResponse(req, 404, `{"message":"not found"}`)
 		}
 		return nil
@@ -278,7 +279,7 @@ func TestCreateKeepsTheCreatedIDWhenItCannotBeReadBack(t *testing.T) {
 
 func TestCreateKeepsTheCreatedIDWhenReadingFailsWithAServerError(t *testing.T) {
 	resp, _, reads := createWithReadFailure(t, func(req *http.Request) *http.Response {
-		if req.URL.Path == "/api/business_units/created-1" {
+		if req.URL.Path == createdPath {
 			return testutils.JSONResponse(req, 500, `{"message":"boom"}`)
 		}
 		return nil
@@ -320,5 +321,50 @@ func TestRollbackLeavesMembersThatMovedToAnotherGroup(t *testing.T) {
 	}
 	if last := sent[len(sent)-1]; last != `MEMBERS ["b"]` {
 		t.Errorf("only the member still free may be re-attached, last call = %s", last)
+	}
+}
+
+func TestRollbackNamesAllMovedMembersAndNeverClaimsToRestoreThem(t *testing.T) {
+	no, yes := false, true
+	flip := groupUpdate{name: "g", priorName: "g", priorGlobal: &yes, globalFilter: &no, flipped: true, membersChanged: true, currentMembers: []string{"a", "b"}, plannedMembers: []string{"p"}}
+	client := testutils.NewStubAPIClient(func(req *http.Request) *http.Response {
+		if req.Method == http.MethodGet {
+			return testutils.JSONResponse(req, 200, testutils.FirstPageOnly(req, `{"data":[{"id":"a","parent_group":"x"},{"id":"b","parent_group":"y"}]}`))
+		}
+		_, isMembers, body := recordCall(req)
+		if isMembers && strings.Contains(body, `"p"`) {
+			return testutils.JSONResponse(req, 400, `{"message":"rejected"}`)
+		}
+		return testutils.JSONResponse(req, 200, groupResponse)
+	})
+	err := flip.apply(client, "g1")
+	if err == nil || !strings.Contains(err.Error(), "no members were re-attached because they moved to another group meanwhile: a, b") || strings.Contains(err.Error(), "and members") {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func TestRollbackWhenTheUnitListFailsKeepsTheMembersDetached(t *testing.T) {
+	no, yes := false, true
+	flip := groupUpdate{name: "g", priorName: "g", priorGlobal: &yes, globalFilter: &no, flipped: true, membersChanged: true, currentMembers: []string{"a", "b"}, plannedMembers: []string{"p"}}
+	var memberWrites []string
+	client := testutils.NewStubAPIClient(func(req *http.Request) *http.Response {
+		if req.Method == http.MethodGet {
+			return testutils.JSONResponse(req, 500, `{"message":"down"}`)
+		}
+		call, isMembers, body := recordCall(req)
+		if isMembers {
+			memberWrites = append(memberWrites, call)
+		}
+		if isMembers && strings.Contains(body, `"p"`) {
+			return testutils.JSONResponse(req, 400, `{"message":"rejected"}`)
+		}
+		return testutils.JSONResponse(req, 200, groupResponse)
+	})
+	err := flip.apply(client, "g1")
+	if err == nil || !strings.Contains(err.Error(), "these members are detached: a, b. Run terraform refresh") {
+		t.Errorf("error = %v", err)
+	}
+	if len(memberWrites) != 2 {
+		t.Errorf("no re-attach may be attempted when the list fails, member writes = %v", memberWrites)
 	}
 }
