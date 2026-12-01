@@ -116,7 +116,7 @@ func TestModifyPlanWarnsInsteadOfFailing(t *testing.T) {
 			if (calls > 0) != tc.wantCalls {
 				t.Errorf("calls = %d, wantCalls %t", calls, tc.wantCalls)
 			}
-			if tc.wantWarn == "" && diags.WarningsCount() != 0 || tc.wantWarn != "" && !strings.Contains(diags[0].Detail(), tc.wantWarn) {
+			if tc.wantWarn == "" && len(diags) != 0 || tc.wantWarn != "" && (len(diags) == 0 || !strings.Contains(diags[0].Detail(), tc.wantWarn)) {
 				t.Errorf("diags = %v, want warning containing %q", diags, tc.wantWarn)
 			}
 		})
@@ -141,14 +141,14 @@ func TestPreflightErrorsBeforeAnyWrite(t *testing.T) {
 	})
 	r := &businessUnitGroupResource{apiClient: client}
 	var diags diag.Diagnostics
-	if r.preflight("g1", false, []string{"gm"}, &diags) || !diags.HasError() {
+	if r.preflight("g1", false, []string{"gm"}, true, &diags) || !diags.HasError() {
 		t.Fatalf("an incompatible member must fail the pre-write check: %v", diags)
 	}
 	if writes != 0 {
 		t.Errorf("no write may happen before the check passes, got %d", writes)
 	}
 	var create diag.Diagnostics
-	if r.preflight("", false, []string{"gm"}, &create) || !strings.Contains(create[0].Detail(), "Nothing was changed") {
+	if r.preflight("", false, []string{"gm"}, false, &create) || !strings.Contains(create[0].Detail(), "Nothing was changed") {
 		t.Errorf("create path must also fail before writing: %v", create)
 	}
 }
@@ -165,5 +165,51 @@ func TestModifyPlanUnchangedMakesNoCalls(t *testing.T) {
 	r.ModifyPlan(context.Background(), resource.ModifyPlanRequest{Plan: plan, Config: config, State: state}, &resp)
 	if calls != 0 || len(resp.Diagnostics) != 0 {
 		t.Errorf("calls = %d, diags = %v", calls, resp.Diagnostics)
+	}
+}
+
+func writeCountingResource(status int, writes *int) *businessUnitGroupResource {
+	return &businessUnitGroupResource{apiClient: testutils.NewStubAPIClient(func(req *http.Request) *http.Response {
+		if req.Method != http.MethodGet {
+			*writes++
+		}
+		if status != http.StatusOK {
+			return testutils.JSONResponse(req, status, `{"message":"nope"}`)
+		}
+		return testutils.JSONResponse(req, 200, testutils.FirstPageOnly(req, unitList))
+	})}
+}
+
+func TestPreflightStrictRefusesUnverifiableMembers(t *testing.T) {
+	cases := map[string]struct {
+		status  int
+		members []string
+	}{
+		"flip with a member that is not listed": {200, []string{"gm", "ghost"}},
+		"flip with an unreadable list":          {403, []string{"gm"}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			var writes int
+			var diags diag.Diagnostics
+			if writeCountingResource(tc.status, &writes).preflight("g1", true, tc.members, true, &diags) || !diags.HasError() {
+				t.Fatalf("a flip must stop when members cannot be verified: %v", diags)
+			}
+			if !strings.Contains(diags[0].Detail(), "not found or not visible to this token. Nothing was changed.") || writes != 0 {
+				t.Errorf("detail = %q, writes = %d", diags[0].Detail(), writes)
+			}
+		})
+	}
+}
+
+func TestPreflightNonStrictWarnsAndProceeds(t *testing.T) {
+	var writes int
+	var diags diag.Diagnostics
+	if !writeCountingResource(200, &writes).preflight("g1", true, []string{"gm", "ghost"}, false, &diags) || diags.HasError() || diags.WarningsCount() != 1 {
+		t.Errorf("member-only change must warn and proceed: %v", diags)
+	}
+	var forbidden diag.Diagnostics
+	if !writeCountingResource(403, &writes).preflight("g1", true, []string{"gm"}, false, &forbidden) || forbidden.WarningsCount() != 2 {
+		t.Errorf("a 403 must warn for the members and for the parent check: %v", forbidden)
 	}
 }

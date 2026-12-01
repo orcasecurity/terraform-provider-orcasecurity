@@ -15,8 +15,9 @@ import (
 var _ resource.ResourceWithModifyPlan = &businessUnitGroupResource{}
 
 type preflightResult struct {
-	problems   []string
-	unreadable []string
+	problems         []string
+	unreadable       []string
+	parentUnverified bool
 }
 
 func knownMembers(set types.Set) []string {
@@ -73,11 +74,14 @@ func incompatibilities(client *api_client.APIClient, id string, global bool, mem
 	index, err := client.ListBusinessUnitIndex()
 	if err != nil {
 		if isForbidden(err) {
-			return preflightResult{unreadable: members}, nil
+			return preflightResult{unreadable: members, parentUnverified: id != ""}, nil
 		}
 		return preflightResult{}, err
 	}
 	result := memberProblems(index, members, global)
+	if _, visible := index[id]; id != "" && !visible {
+		result.parentUnverified = true
+	}
 	if id != "" {
 		if problem := parentProblem(index, id, global); problem != "" {
 			result.problems = append([]string{problem}, result.problems...)
@@ -95,14 +99,32 @@ func unreadableText(ids []string) string {
 	return fmt.Sprintf("Could not read business units %s to check their global_filter; skipping the check for them.", strings.Join(ids, ", "))
 }
 
-func (r *businessUnitGroupResource) preflight(id string, global bool, members []string, diags *diag.Diagnostics) bool {
+const parentSkippedText = "Could not read the group's parent group to check its global_filter; skipping the check for it."
+
+func unverifiedError(result preflightResult) string {
+	ids := strings.Join(result.unreadable, ", ")
+	if result.parentUnverified {
+		ids = strings.TrimPrefix(ids+", the group's parent group", ", ")
+	}
+	return fmt.Sprintf("Could not verify %s: not found or not visible to this token. Nothing was changed.", ids)
+}
+
+func (r *businessUnitGroupResource) preflight(id string, global bool, members []string, strict bool, diags *diag.Diagnostics) bool {
 	result, err := incompatibilities(r.apiClient, id, global, members)
 	if err != nil {
 		diags.AddError("Error checking business unit group", "Could not check the members before writing: "+err.Error())
 		return false
 	}
+	unverified := len(result.unreadable) > 0 || result.parentUnverified
+	if unverified && strict {
+		diags.AddError("Business units cannot be verified", unverifiedError(result))
+		return false
+	}
 	if len(result.unreadable) > 0 {
 		diags.AddWarning("Business units not readable", unreadableText(result.unreadable))
+	}
+	if result.parentUnverified {
+		diags.AddWarning("Parent group not readable", parentSkippedText)
 	}
 	if len(result.problems) > 0 {
 		diags.AddError("Incompatible business unit group", incompatibilityText(global, result.problems)+" Nothing was changed.")
@@ -134,6 +156,9 @@ func (r *businessUnitGroupResource) ModifyPlan(ctx context.Context, req resource
 	}
 	if len(result.unreadable) > 0 {
 		resp.Diagnostics.AddWarning("Business units not readable", unreadableText(result.unreadable))
+	}
+	if result.parentUnverified {
+		resp.Diagnostics.AddWarning("Parent group not readable", parentSkippedText)
 	}
 	if len(result.problems) > 0 {
 		resp.Diagnostics.AddWarning("Business unit group may be incompatible",

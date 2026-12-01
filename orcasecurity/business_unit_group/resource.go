@@ -153,7 +153,7 @@ func (r *businessUnitGroupResource) Create(ctx context.Context, req resource.Cre
 		global = plan.GlobalFilter.ValueBool()
 		data.GlobalFilter = &global
 	}
-	if !r.preflight("", global, members, &resp.Diagnostics) {
+	if !r.preflight("", global, members, false, &resp.Diagnostics) {
 		return
 	}
 
@@ -219,7 +219,7 @@ func (r *businessUnitGroupResource) Update(ctx context.Context, req resource.Upd
 		step.globalFilter = &v
 	}
 	if step.globalFilter != nil && (step.flipped || step.membersChanged) &&
-		!r.preflight(id, *step.globalFilter, plannedMembers, &resp.Diagnostics) {
+		!r.preflight(id, *step.globalFilter, plannedMembers, step.flipped, &resp.Diagnostics) {
 		return
 	}
 	if err := step.apply(r.apiClient, id); err != nil {

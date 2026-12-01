@@ -33,8 +33,14 @@ func (client *APIClient) GetBusinessUnitGroup(id string) (*BusinessUnitGroup, er
 	return readData[BusinessUnitGroup](resp)
 }
 
+const businessUnitsPath = "/api/business_units"
+
+func (client *APIClient) listBusinessUnits() ([]BusinessUnitGroup, error) {
+	return paginateOffset[BusinessUnitGroup](client, businessUnitsPath, nil, 300, 500)
+}
+
 func (client *APIClient) ListBusinessUnitIndex() (map[string]BusinessUnitGroup, error) {
-	all, err := paginateOffset[BusinessUnitGroup](client, "/api/business_units", nil, 300, 500)
+	all, err := client.listBusinessUnits()
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +52,7 @@ func (client *APIClient) ListBusinessUnitIndex() (map[string]BusinessUnitGroup, 
 }
 
 func (client *APIClient) ListBusinessUnitGroupMemberIDs(groupID string) ([]string, error) {
-	all, err := paginateOffset[BusinessUnitGroup](client, "/api/business_units", nil, 300, 500)
+	all, err := client.listBusinessUnits()
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +70,7 @@ func (client *APIClient) createBusinessUnitGroup(data BusinessUnitGroup) (*Busin
 	if data.AttachedBusinessUnits == nil {
 		data.AttachedBusinessUnits = []string{}
 	}
-	resp, err := client.PostCreate("/api/business_units", struct {
+	resp, err := client.PostCreate(businessUnitsPath, struct {
 		BusinessUnitGroup
 		AttachedBusinessUnits []string `json:"attached_business_units"`
 	}{data, data.AttachedBusinessUnits})
