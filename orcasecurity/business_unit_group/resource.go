@@ -168,13 +168,13 @@ func (r *businessUnitGroupResource) Create(ctx context.Context, req resource.Cre
 
 	found, d := r.refreshCreated(ctx, &plan, created)
 	resp.Diagnostics.Append(d...)
-	if d.HasError() {
-		return
+	if !found {
+		fallbackToCreated(&plan, created)
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 	if !found {
 		resp.Diagnostics.AddError("Error reading the created business unit group",
-			fmt.Sprintf("Business unit group %s was created but could not be read back. It is kept in the state; run terraform apply again to re-check it.", created.ID))
+			fmt.Sprintf("Business unit group %s was created but could not be read back. Terraform marked it as tainted and the next apply replaces it. To keep it instead, check it in Orca and run terraform untaint.", created.ID))
 	}
 }
 
@@ -187,9 +187,10 @@ func (r *businessUnitGroupResource) refreshCreated(ctx context.Context, plan *bu
 		found, diags = r.refresh(ctx, plan, created.ID)
 		return found || diags.HasError(), nil
 	})
-	if found || diags.HasError() {
-		return found, diags
-	}
+	return found, diags
+}
+
+func fallbackToCreated(plan *businessUnitGroupModel, created *api_client.BusinessUnitGroup) {
 	plan.ID = types.StringValue(created.ID)
 	if plan.GlobalFilter.IsUnknown() {
 		plan.GlobalFilter = types.BoolNull()
@@ -200,7 +201,6 @@ func (r *businessUnitGroupResource) refreshCreated(ctx context.Context, plan *bu
 	if plan.AttachedBusinessUnits.IsUnknown() {
 		plan.AttachedBusinessUnits = types.SetValueMust(types.StringType, nil)
 	}
-	return false, nil
 }
 
 func (r *businessUnitGroupResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -348,13 +348,40 @@ func (u groupUpdate) rollback(client *api_client.APIClient, id string, attachErr
 	if _, err := client.UpdateBusinessUnitGroup(id, revert); err != nil {
 		return fmt.Errorf("the members could not be attached and rolling back failed, so the group still has its new %s (global_filter %s); %s. Run terraform refresh or plan before choosing members: %w", u.revertedText(), u.globalFilterText(), u.detachedText(), errors.Join(attachErr, err))
 	}
-	if len(u.currentMembers) > 0 {
-		if err := client.SetBusinessUnitGroupMembers(id, u.currentMembers); err != nil {
-			return fmt.Errorf("the members could not be attached; rolled back the group's previous %s, but %s. Run terraform refresh, then set attached_business_units to members that match the restored global_filter: %w", u.revertedText(), u.detachedText(), errors.Join(attachErr, err))
-		}
-		return fmt.Errorf("the members could not be attached, so the group was rolled back to its previous %s and members: %w", u.revertedText(), attachErr)
+	if len(u.currentMembers) == 0 {
+		return fmt.Errorf("the members could not be attached, so the group was rolled back to its previous %s: %w", u.revertedText(), attachErr)
 	}
-	return fmt.Errorf("the members could not be attached, so the group was rolled back to its previous %s: %w", u.revertedText(), attachErr)
+	skipped, err := u.reattachPrior(client, id)
+	if err != nil {
+		return fmt.Errorf("the members could not be attached; rolled back the group's previous %s, but %s. Run terraform refresh, then set attached_business_units to members that match the restored global_filter: %w", u.revertedText(), u.detachedText(), errors.Join(attachErr, err))
+	}
+	return fmt.Errorf("the members could not be attached, so the group was rolled back to its previous %s and members%s: %w", u.revertedText(), skippedText(skipped), attachErr)
+}
+
+func skippedText(skipped []string) string {
+	if len(skipped) == 0 {
+		return ""
+	}
+	return " (members that moved to another group meanwhile were left there: " + strings.Join(skipped, ", ") + ")"
+}
+
+func (u groupUpdate) reattachPrior(client *api_client.APIClient, id string) (skipped []string, err error) {
+	index, err := client.ListBusinessUnitIndex()
+	if err != nil {
+		return nil, err
+	}
+	var keep []string
+	for _, memberID := range u.currentMembers {
+		if parent := index[memberID].ParentGroup; parent != nil && *parent != id {
+			skipped = append(skipped, memberID)
+			continue
+		}
+		keep = append(keep, memberID)
+	}
+	if len(keep) == 0 {
+		return skipped, nil
+	}
+	return skipped, client.SetBusinessUnitGroupMembers(id, keep)
 }
 
 func (u groupUpdate) globalFilterText() string {

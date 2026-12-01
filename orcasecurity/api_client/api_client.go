@@ -170,7 +170,6 @@ func (c *APIClient) doRequest(req http.Request) (*APIResponse, error) {
 	return resp, nil
 }
 
-// APIError is the error returned for a non-2xx response; its text is the full status, body and message.
 type APIError struct {
 	StatusCode int
 	message    string

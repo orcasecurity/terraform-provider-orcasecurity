@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"terraform-provider-orcasecurity/orcasecurity/api_client"
 	"terraform-provider-orcasecurity/orcasecurity/internal/backoff"
@@ -78,6 +79,9 @@ func recordingClient(t *testing.T, reject func(isMembers bool, body string) bool
 	t.Helper()
 	var calls []string
 	client := testutils.NewStubAPIClient(func(req *http.Request) *http.Response {
+		if req.Method == http.MethodGet {
+			return testutils.JSONResponse(req, 200, `{"data":[]}`)
+		}
 		if req.Method != http.MethodPatch {
 			t.Errorf("unexpected method %s", req.Method)
 		}
@@ -220,14 +224,22 @@ func TestRollbackSendsTheNameOnlyWhenItChanged(t *testing.T) {
 	}
 }
 
-func TestCreateKeepsTheCreatedIDWhenItCannotBeReadBack(t *testing.T) {
-	backoff.FastForTest(t)
+func createWithReadFailure(t *testing.T, failing func(req *http.Request) *http.Response) (resource.CreateResponse, []time.Duration, *int) {
+	t.Helper()
+	slept := backoff.FastForTest(t)
+	var reads int
 	client := testutils.NewStubAPIClient(func(req *http.Request) *http.Response {
-		switch {
-		case req.Method == http.MethodPost:
+		if req.Method == http.MethodPost {
 			return testutils.JSONResponse(req, 201, `{"data":{"id":"created-1","name":"g","bu_type":"filter_group","global_filter":true}}`)
-		case req.URL.Path == "/api/business_units/created-1":
-			return testutils.JSONResponse(req, 404, `{"message":"not found"}`)
+		}
+		if req.URL.Path == "/api/business_units/created-1" {
+			reads++
+		}
+		if resp := failing(req); resp != nil {
+			return resp
+		}
+		if req.URL.Path == "/api/business_units/created-1" {
+			return testutils.JSONResponse(req, 200, `{"data":{"id":"created-1","name":"g","bu_type":"filter_group","global_filter":true}}`)
 		}
 		return testutils.JSONResponse(req, 200, `{"data":[]}`)
 	})
@@ -237,12 +249,76 @@ func TestCreateKeepsTheCreatedIDWhenItCannotBeReadBack(t *testing.T) {
 	})
 	resp := resource.CreateResponse{State: state}
 	r.Create(context.Background(), resource.CreateRequest{Plan: plan}, &resp)
+	return resp, slept(), &reads
+}
 
+func assertCreatedIDKept(t *testing.T, resp resource.CreateResponse) {
+	t.Helper()
 	if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics[len(resp.Diagnostics)-1].Detail(), "created-1") {
 		t.Fatalf("the error must name the created ID: %v", resp.Diagnostics)
 	}
 	var saved businessUnitGroupModel
 	if diags := resp.State.Get(context.Background(), &saved); diags.HasError() || saved.ID.ValueString() != "created-1" || saved.GlobalFilter.IsUnknown() || saved.AttachedBusinessUnits.IsUnknown() {
 		t.Errorf("the state must hold the created ID and no unknown values: %+v, %v", saved, diags)
+	}
+}
+
+func TestCreateKeepsTheCreatedIDWhenItCannotBeReadBack(t *testing.T) {
+	resp, slept, reads := createWithReadFailure(t, func(req *http.Request) *http.Response {
+		if req.URL.Path == "/api/business_units/created-1" {
+			return testutils.JSONResponse(req, 404, `{"message":"not found"}`)
+		}
+		return nil
+	})
+	assertCreatedIDKept(t, resp)
+	if *reads != len(readAfterCreateDelays) || !reflect.DeepEqual(slept, readAfterCreateDelays) {
+		t.Errorf("reads = %d, waits = %v, want %d reads waiting %v", *reads, slept, len(readAfterCreateDelays), readAfterCreateDelays)
+	}
+}
+
+func TestCreateKeepsTheCreatedIDWhenReadingFailsWithAServerError(t *testing.T) {
+	resp, _, reads := createWithReadFailure(t, func(req *http.Request) *http.Response {
+		if req.URL.Path == "/api/business_units/created-1" {
+			return testutils.JSONResponse(req, 500, `{"message":"boom"}`)
+		}
+		return nil
+	})
+	assertCreatedIDKept(t, resp)
+	if *reads != 1 {
+		t.Errorf("a read error must not be retried, got %d reads", *reads)
+	}
+}
+
+func TestCreateKeepsTheCreatedIDWhenListingMembersFails(t *testing.T) {
+	resp, _, _ := createWithReadFailure(t, func(req *http.Request) *http.Response {
+		if req.URL.Path == "/api/business_units" && req.Method == http.MethodGet && req.URL.Query().Get("start_at_index") == "0" && req.URL.Query().Get("search") == "" {
+			return testutils.JSONResponse(req, 503, `{"message":"down"}`)
+		}
+		return nil
+	})
+	assertCreatedIDKept(t, resp)
+}
+
+func TestRollbackLeavesMembersThatMovedToAnotherGroup(t *testing.T) {
+	no, yes := false, true
+	flip := groupUpdate{name: "g", priorName: "g", priorGlobal: &yes, globalFilter: &no, flipped: true, membersChanged: true, currentMembers: []string{"a", "b"}, plannedMembers: []string{"p"}}
+	var sent []string
+	client := testutils.NewStubAPIClient(func(req *http.Request) *http.Response {
+		if req.Method == http.MethodGet {
+			return testutils.JSONResponse(req, 200, testutils.FirstPageOnly(req, `{"data":[{"id":"a","parent_group":"other"},{"id":"b"}]}`))
+		}
+		call, isMembers, body := recordCall(req)
+		sent = append(sent, call)
+		if isMembers && strings.Contains(body, `"p"`) {
+			return testutils.JSONResponse(req, 400, `{"message":"rejected"}`)
+		}
+		return testutils.JSONResponse(req, 200, groupResponse)
+	})
+	err := flip.apply(client, "g1")
+	if err == nil || !strings.Contains(err.Error(), "left there: a") {
+		t.Errorf("error = %v", err)
+	}
+	if last := sent[len(sent)-1]; last != `MEMBERS ["b"]` {
+		t.Errorf("only the member still free may be re-attached, last call = %s", last)
 	}
 }
