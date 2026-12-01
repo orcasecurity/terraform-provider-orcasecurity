@@ -18,6 +18,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 )
 
+const ghostID = "ghost"
+
 const unitList = `{"data":[
 	{"id":"g1","bu_type":"filter_group","global_filter":true,"parent_group":"par"},
 	{"id":"par","bu_type":"filter_group","global_filter":true},
@@ -36,14 +38,14 @@ func listClient(calls *int, status int) *api_client.APIClient {
 
 func TestIncompatibilitiesNamesMembersAndParent(t *testing.T) {
 	var calls int
-	result, err := incompatibilities(listClient(&calls, 200), "g1", false, []string{"pm", "gm", "ghost"})
+	result, err := incompatibilities(listClient(&calls, 200), "g1", false, []string{"pm", "gm", ghostID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(result.problems) != 2 || !strings.Contains(result.problems[0], "parent group par is global (detach this group from the parent group first)") || result.problems[1] != "member gm is global" {
 		t.Errorf("problems = %v", result.problems)
 	}
-	if !reflect.DeepEqual(result.unreadable, []string{"ghost"}) {
+	if !reflect.DeepEqual(result.unreadable, []string{ghostID}) {
 		t.Errorf("unreadable = %v", result.unreadable)
 	}
 	if calls != 2 {
@@ -169,6 +171,10 @@ func TestModifyPlanUnchangedMakesNoCalls(t *testing.T) {
 }
 
 func writeCountingResource(status int, writes *int) *businessUnitGroupResource {
+	return writeCountingResourceWith(status, unitList, writes)
+}
+
+func writeCountingResourceWith(status int, body string, writes *int) *businessUnitGroupResource {
 	return &businessUnitGroupResource{apiClient: testutils.NewStubAPIClient(func(req *http.Request) *http.Response {
 		if req.Method != http.MethodGet {
 			*writes++
@@ -176,7 +182,7 @@ func writeCountingResource(status int, writes *int) *businessUnitGroupResource {
 		if status != http.StatusOK {
 			return testutils.JSONResponse(req, status, `{"message":"nope"}`)
 		}
-		return testutils.JSONResponse(req, 200, testutils.FirstPageOnly(req, unitList))
+		return testutils.JSONResponse(req, 200, testutils.FirstPageOnly(req, body))
 	})}
 }
 
@@ -185,7 +191,7 @@ func TestPreflightStrictRefusesUnverifiableMembers(t *testing.T) {
 		status  int
 		members []string
 	}{
-		"flip with a member that is not listed": {200, []string{"gm", "ghost"}},
+		"flip with a member that is not listed": {200, []string{"gm", ghostID}},
 		"flip with an unreadable list":          {403, []string{"gm"}},
 	}
 	for name, tc := range cases {
@@ -205,11 +211,36 @@ func TestPreflightStrictRefusesUnverifiableMembers(t *testing.T) {
 func TestPreflightNonStrictWarnsAndProceeds(t *testing.T) {
 	var writes int
 	var diags diag.Diagnostics
-	if !writeCountingResource(200, &writes).preflight("g1", true, []string{"gm", "ghost"}, false, &diags) || diags.HasError() || diags.WarningsCount() != 1 {
+	if !writeCountingResource(200, &writes).preflight("g1", true, []string{"gm", ghostID}, false, &diags) || diags.HasError() || diags.WarningsCount() != 1 {
 		t.Errorf("member-only change must warn and proceed: %v", diags)
 	}
 	var forbidden diag.Diagnostics
 	if !writeCountingResource(403, &writes).preflight("g1", true, []string{"gm"}, false, &forbidden) || forbidden.WarningsCount() != 2 {
 		t.Errorf("a 403 must warn for the members and for the parent check: %v", forbidden)
+	}
+}
+
+func TestPreflightStrictRefusesIncompleteHierarchy(t *testing.T) {
+	cases := map[string]string{
+		"member without global_filter": `{"data":[{"id":"g1","global_filter":true},{"id":"m"}]}`,
+		"parent without global_filter": `{"data":[{"id":"g1","global_filter":true,"parent_group":"par"},{"id":"par"},{"id":"m","global_filter":true}]}`,
+		"parent not listed":            `{"data":[{"id":"g1","global_filter":true,"parent_group":"par"},{"id":"m","global_filter":true}]}`,
+		"group itself not visible":     `{"data":[{"id":"m","global_filter":true}]}`,
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			var writes int
+			var diags diag.Diagnostics
+			if writeCountingResourceWith(200, body, &writes).preflight("g1", true, []string{"m"}, true, &diags) || !diags.HasError() {
+				t.Fatalf("a flip must stop when the hierarchy cannot be verified: %v", diags)
+			}
+			if writes != 0 {
+				t.Errorf("writes = %d", writes)
+			}
+			var warned diag.Diagnostics
+			if !writeCountingResourceWith(200, body, &writes).preflight("g1", true, []string{"m"}, false, &warned) || warned.HasError() || warned.WarningsCount() == 0 {
+				t.Errorf("a member-only change must warn and proceed: %v", warned)
+			}
+		})
 	}
 }

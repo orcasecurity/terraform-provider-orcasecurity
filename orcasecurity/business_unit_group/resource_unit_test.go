@@ -52,6 +52,8 @@ func TestRefreshRejectsNonGroup(t *testing.T) {
 	}
 }
 
+const attrsFalse = "ATTRS false"
+
 const groupResponse = `{"data":{"id":"g1","name":"g","bu_type":"filter_group"}}`
 
 func recordCall(req *http.Request) (call string, isMembers bool, body string) {
@@ -105,7 +107,7 @@ func TestUpdateOrderOnGlobalFilterFlip(t *testing.T) {
 	}{
 		"flip with member swap": {
 			groupUpdate{name: "g", globalFilter: &no, flipped: true, membersChanged: true, currentMembers: []string{"a"}, plannedMembers: []string{"p"}},
-			[]string{"MEMBERS []", "ATTRS false", `MEMBERS ["p"]`},
+			[]string{"MEMBERS []", attrsFalse, `MEMBERS ["p"]`},
 		},
 		"flip to empty": {
 			groupUpdate{name: "g", globalFilter: &yes, flipped: true, membersChanged: true, currentMembers: []string{"a"}},
@@ -113,7 +115,7 @@ func TestUpdateOrderOnGlobalFilterFlip(t *testing.T) {
 		},
 		"flip of an empty group with members added": {
 			groupUpdate{name: "g", globalFilter: &no, flipped: true, membersChanged: true, plannedMembers: []string{"p"}},
-			[]string{"ATTRS false", `MEMBERS ["p"]`},
+			[]string{attrsFalse, `MEMBERS ["p"]`},
 		},
 		"members only": {
 			groupUpdate{name: "g", membersChanged: true, currentMembers: []string{"a"}, plannedMembers: []string{"p"}},
@@ -135,7 +137,7 @@ func TestUpdateOrderOnGlobalFilterFlip(t *testing.T) {
 func TestFailedFlipRestoresOrNamesDetachedMembers(t *testing.T) {
 	no := false
 	flip := groupUpdate{name: "g", globalFilter: &no, flipped: true, membersChanged: true, currentMembers: []string{"a", "b"}, plannedMembers: []string{"p"}}
-	restored := []string{`MEMBERS []`, `ATTRS false`, `MEMBERS ["a","b"]`}
+	restored := []string{`MEMBERS []`, attrsFalse, `MEMBERS ["a","b"]`}
 	cases := map[string]struct {
 		reject  func(isMembers bool, body string) bool
 		want    []string
@@ -151,7 +153,7 @@ func TestFailedFlipRestoresOrNamesDetachedMembers(t *testing.T) {
 		},
 		"final members rejected lists detached members": {
 			func(isMembers bool, body string) bool { return isMembers && strings.Contains(body, `"p"`) },
-			[]string{`MEMBERS []`, `ATTRS false`, `MEMBERS ["p"]`}, "same global_filter as the group. These members are detached: a, b. Set attached_business_units",
+			[]string{`MEMBERS []`, attrsFalse, `MEMBERS ["p"]`}, "same global_filter as the group. These members are detached: a, b. Set attached_business_units",
 		},
 	}
 	for name, tc := range cases {

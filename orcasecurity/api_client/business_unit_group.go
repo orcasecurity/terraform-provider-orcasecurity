@@ -23,7 +23,7 @@ type businessUnitGroupMembersRequest struct {
 
 // GetBusinessUnitGroup returns nil, nil when the business unit does not exist.
 func (client *APIClient) GetBusinessUnitGroup(id string) (*BusinessUnitGroup, error) {
-	resp, err := client.Get(fmt.Sprintf("/api/business_units/%s", id))
+	resp, err := client.Get(businessUnitPath(id))
 	if resp != nil && resp.StatusCode() == 404 {
 		return nil, nil
 	}
@@ -34,6 +34,10 @@ func (client *APIClient) GetBusinessUnitGroup(id string) (*BusinessUnitGroup, er
 }
 
 const businessUnitsPath = "/api/business_units"
+
+func businessUnitPath(id string) string {
+	return businessUnitsPath + "/" + id
+}
 
 func (client *APIClient) listBusinessUnits() ([]BusinessUnitGroup, error) {
 	return paginateOffset[BusinessUnitGroup](client, businessUnitsPath, nil, 300, 500)
@@ -84,7 +88,7 @@ func (client *APIClient) createBusinessUnitGroup(data BusinessUnitGroup) (*Busin
 func (client *APIClient) UpdateBusinessUnitGroup(id string, data BusinessUnitGroup) (*BusinessUnitGroup, error) {
 	data.BUType = BusinessUnitTypeFilterGroup
 	data.AttachedBusinessUnits = nil
-	resp, err := client.Patch(fmt.Sprintf("/api/business_units/%s", id), data)
+	resp, err := client.Patch(businessUnitPath(id), data)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +100,7 @@ func (client *APIClient) SetBusinessUnitGroupMembers(id string, members []string
 	if members == nil {
 		members = []string{}
 	}
-	_, err := client.Patch(fmt.Sprintf("/api/business_units/%s", id), businessUnitGroupMembersRequest{members})
+	_, err := client.Patch(businessUnitPath(id), businessUnitGroupMembersRequest{members})
 	return err
 }
 

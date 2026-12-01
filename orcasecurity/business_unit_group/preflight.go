@@ -41,16 +41,22 @@ func isForbidden(err error) bool {
 	return strings.Contains(err.Error(), "status: 403")
 }
 
-func parentProblem(index map[string]api_client.BusinessUnitGroup, id string, global bool) string {
+func parentProblem(index map[string]api_client.BusinessUnitGroup, id string, global bool) (problem string, unverified bool) {
 	group, ok := index[id]
-	if !ok || group.ParentGroup == nil {
-		return ""
+	if !ok {
+		return "", true
+	}
+	if group.ParentGroup == nil {
+		return "", false
 	}
 	parent, ok := index[*group.ParentGroup]
-	if !ok || parent.GlobalFilter == nil || *parent.GlobalFilter == global {
-		return ""
+	if !ok || parent.GlobalFilter == nil {
+		return "", true
 	}
-	return fmt.Sprintf("its parent group %s is %s (detach this group from the parent group first)", parent.ID, describeGlobalFilter(*parent.GlobalFilter))
+	if *parent.GlobalFilter == global {
+		return "", false
+	}
+	return fmt.Sprintf("its parent group %s is %s (detach this group from the parent group first)", parent.ID, describeGlobalFilter(*parent.GlobalFilter)), false
 }
 
 func memberProblems(index map[string]api_client.BusinessUnitGroup, members []string, global bool) preflightResult {
@@ -58,9 +64,9 @@ func memberProblems(index map[string]api_client.BusinessUnitGroup, members []str
 	for _, memberID := range members {
 		member, ok := index[memberID]
 		switch {
-		case !ok:
+		case !ok || member.GlobalFilter == nil:
 			result.unreadable = append(result.unreadable, memberID)
-		case member.GlobalFilter != nil && *member.GlobalFilter != global:
+		case *member.GlobalFilter != global:
 			result.problems = append(result.problems, fmt.Sprintf("member %s is %s", memberID, describeGlobalFilter(*member.GlobalFilter)))
 		}
 	}
@@ -79,11 +85,10 @@ func incompatibilities(client *api_client.APIClient, id string, global bool, mem
 		return preflightResult{}, err
 	}
 	result := memberProblems(index, members, global)
-	if _, visible := index[id]; id != "" && !visible {
-		result.parentUnverified = true
-	}
 	if id != "" {
-		if problem := parentProblem(index, id, global); problem != "" {
+		problem, unverified := parentProblem(index, id, global)
+		result.parentUnverified = unverified
+		if problem != "" {
 			result.problems = append([]string{problem}, result.problems...)
 		}
 	}
