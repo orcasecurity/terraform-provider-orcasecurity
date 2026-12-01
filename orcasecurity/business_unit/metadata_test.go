@@ -173,3 +173,12 @@ func TestSetMetadataInState_PopulatedAPIValues(t *testing.T) {
 		t.Errorf("deployment stages mismatch: %v", state.DeploymentStages)
 	}
 }
+
+func TestGroupIsRejectedWithPointerToGroupResource(t *testing.T) {
+	if !isGroup(&api_client.BusinessUnit{BUType: "filter_group"}) || isGroup(&api_client.BusinessUnit{BUType: "combined_filter"}) {
+		t.Fatal("isGroup must match only filter_group")
+	}
+	if !strings.Contains(groupMessage("abc"), "orcasecurity_business_unit_group") {
+		t.Errorf("message must name the group resource: %s", groupMessage("abc"))
+	}
+}
