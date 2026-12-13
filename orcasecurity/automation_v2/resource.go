@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"terraform-provider-orcasecurity/orcasecurity/action_templates"
 	"terraform-provider-orcasecurity/orcasecurity/api_client"
 	"terraform-provider-orcasecurity/orcasecurity/internal/createrecovery"
 	"terraform-provider-orcasecurity/orcasecurity/tfvalidate"
@@ -31,20 +32,19 @@ var (
 	_ resource.ResourceWithConfigValidators = &automationV2Resource{}
 )
 
+const automationSubject = "automation"
+
+func withExternalConfigTemplates(attrs map[string]schema.Attribute) map[string]schema.Attribute {
+	for _, spec := range action_templates.ExternalConfigSpecs {
+		attrs[spec.Attr] = action_templates.ExternalConfigSchema(spec.Label, automationSubject, true)
+	}
+	return attrs
+}
+
 const scoreChangeJustificationDescription = "More detailed reasoning as to why these alerts are having their score changed. Optional; empty string is treated as omitted."
 
-// optionalStringAttr builds a plain Optional string attribute. Empty string is
-// treated as omitted at the API layer (setOptionalString drops it), so the API
-// never returns it; on a normal refresh the prior state value is preserved
-// untouched, so `reason = ""` round-trips cleanly. We must NOT use a plan
-// modifier to normalize "" to null here: the Plugin Framework rejects any
-// planned value that differs from config on an Optional (non-Computed)
-// attribute ("planned value ... does not match config value").
 func optionalStringAttr(description string) schema.StringAttribute {
-	return schema.StringAttribute{
-		Optional:    true,
-		Description: description,
-	}
+	return action_templates.OptionalString(description)
 }
 
 type automationV2Resource struct {
@@ -55,56 +55,24 @@ type automationV2FilterModel struct {
 	SonarQuery types.String `tfsdk:"sonar_query"` // JSON string containing entire sonar_query
 }
 
-type automationV2AlertDismissalTemplateModel struct {
-	Reason        types.String `tfsdk:"reason"`
-	Justification types.String `tfsdk:"justification"`
-}
+type (
+	automationV2AlertDismissalTemplateModel     = action_templates.ReasonJustification
+	automationV2AlertScoreDecreaseTemplateModel = action_templates.ReasonJustification
+	automationV2AlertScoreIncreaseTemplateModel = action_templates.ReasonJustification
+	automationV2AlertScoreSpecifyTemplateModel  = action_templates.ScoreSpecify
+	automationV2ExternalConfigTemplateModel     = action_templates.ExternalConfig
+	automationV2SnoozeTemplateModel             = action_templates.Snooze
+	automationV2RemediationTemplateModel        = action_templates.Remediation
+	automationV2DatadogTemplateModel            = action_templates.Datadog
 
-type automationV2AlertScoreDecreaseTemplateModel struct {
-	Reason        types.String `tfsdk:"reason"`
-	Justification types.String `tfsdk:"justification"`
-}
-
-type automationV2AlertScoreIncreaseTemplateModel struct {
-	Reason        types.String `tfsdk:"reason"`
-	Justification types.String `tfsdk:"justification"`
-}
-
-type automationV2AlertScoreSpecifyTemplateModel struct {
-	NewScore      types.Float64 `tfsdk:"new_score"`
-	Reason        types.String  `tfsdk:"reason"`
-	Justification types.String  `tfsdk:"justification"`
-}
-
-type automationV2ExternalConfigTemplateModel struct {
-	ExternalConfigID types.String `tfsdk:"external_config_id"`
-}
-
-type automationV2ExternalConfigWithParentTemplateModel struct {
-	ExternalConfigID types.String `tfsdk:"external_config_id"`
-	ParentIssueID    types.String `tfsdk:"parent_issue"`
-}
+	automationV2ExternalConfigWithParentTemplateModel = action_templates.ExternalConfigWithParent
+)
 
 type automationV2EmailTemplateModel struct {
 	EmailAddresses types.List `tfsdk:"email"`
 	MultiAlerts    types.Bool `tfsdk:"multi_alerts"`
 	AssetTagKeys   types.List `tfsdk:"asset_tag_keys"`
 	CustomTagKeys  types.List `tfsdk:"custom_tag_keys"`
-}
-
-type automationV2RemediationTemplateModel struct {
-	RemediationAction types.String `tfsdk:"remediation_action"`
-}
-
-type automationV2DatadogTemplateModel struct {
-	ExternalConfigID types.String `tfsdk:"external_config_id"`
-	Type             types.String `tfsdk:"type"`
-}
-
-type automationV2SnoozeTemplateModel struct {
-	Days          types.Int64  `tfsdk:"days"`
-	Reason        types.String `tfsdk:"reason"`
-	Justification types.String `tfsdk:"justification"`
 }
 
 type automationV2ResourceModel struct {
@@ -228,60 +196,10 @@ func (r *automationV2Resource) ImportState(ctx context.Context, req resource.Imp
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
 }
 
-func createExternalConfigTemplateSchema(serviceLabel string) schema.SingleNestedAttribute {
-	return schema.SingleNestedAttribute{
-		Optional:    true,
-		Description: fmt.Sprintf("%s template to use for the automation.", serviceLabel),
-		Attributes: map[string]schema.Attribute{
-			"external_config_id": schema.StringAttribute{
-				Required:    true,
-				Description: fmt.Sprintf("%s external service config UUID.", serviceLabel),
-			},
-		},
-	}
-}
-
-func createExternalConfigWithParentTemplateSchema(serviceLabel, parentDescription string) schema.SingleNestedAttribute {
-	return schema.SingleNestedAttribute{
-		Optional:    true,
-		Description: fmt.Sprintf("%s template to use for the automation.", serviceLabel),
-		Attributes: map[string]schema.Attribute{
-			"external_config_id": schema.StringAttribute{
-				Required:    true,
-				Description: fmt.Sprintf("%s external service config UUID.", serviceLabel),
-			},
-			"parent_issue": schema.StringAttribute{
-				Optional:    true,
-				Description: parentDescription,
-			},
-		},
-	}
-}
-
-func createDatadogTemplateSchema() schema.SingleNestedAttribute {
-	return schema.SingleNestedAttribute{
-		Optional:    true,
-		Description: "Datadog template to use for the automation.",
-		Attributes: map[string]schema.Attribute{
-			"external_config_id": schema.StringAttribute{
-				Required:    true,
-				Description: "Datadog external service config UUID.",
-			},
-			"type": schema.StringAttribute{
-				Required:    true,
-				Description: "Type of Datadog integration. Valid values: 'LOGS', 'EVENT'.",
-				Validators: []validator.String{
-					stringvalidator.OneOf("LOGS", "EVENT"),
-				},
-			},
-		},
-	}
-}
-
 func (r *automationV2Resource) Schema(_ context.Context, req resource.SchemaRequest, res *resource.SchemaResponse) {
 	res.Schema = schema.Schema{
 		Description: "Provides an automation. You can read more about automations [here](https://docs.orcasecurity.io/docs/automations).",
-		Attributes: map[string]schema.Attribute{
+		Attributes: withExternalConfigTemplates(map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed: true,
 				PlanModifiers: []planmodifier.String{
@@ -366,91 +284,25 @@ func (r *automationV2Resource) Schema(_ context.Context, req resource.SchemaRequ
 					},
 				},
 			},
-			"alert_dismissal_details": schema.SingleNestedAttribute{
-				Optional:    true,
-				Description: "Details regarding dismissed alerts.",
-				Attributes: map[string]schema.Attribute{
-					"reason":        optionalStringAttr("The reason these alerts are being dismissed. Optional; empty string is treated as omitted."),
-					"justification": optionalStringAttr("More detailed reasoning as to why these alerts are being dismissed. Optional; empty string is treated as omitted."),
-				},
-			},
-			"alert_score_decrease_details": schema.SingleNestedAttribute{
-				Optional:    true,
-				Description: "Details regarding decreasing the score for the selected alerts.",
-				Attributes: map[string]schema.Attribute{
-					"reason":        optionalStringAttr("The reason these alerts are having their score decreased. Optional; empty string is treated as omitted."),
-					"justification": optionalStringAttr(scoreChangeJustificationDescription),
-				},
-			},
-			"alert_score_increase_details": schema.SingleNestedAttribute{
-				Optional:    true,
-				Description: "Details regarding increasing the score for the selected alerts.",
-				Attributes: map[string]schema.Attribute{
-					"reason":        optionalStringAttr("The reason these alerts are having their score increased. Optional; empty string is treated as omitted."),
-					"justification": optionalStringAttr(scoreChangeJustificationDescription),
-				},
-			},
-			"alert_score_specify_details": schema.SingleNestedAttribute{
-				Optional:    true,
-				Description: "Details regarding specifying a new score for the selected alerts.",
-				Attributes: map[string]schema.Attribute{
-					"new_score": schema.Float64Attribute{
-						Required:    true,
-						Description: "New score to be assigned to the selected alerts.",
-					},
-					"reason":        optionalStringAttr("The reason these alerts are having their score changed. Optional; empty string is treated as omitted."),
-					"justification": optionalStringAttr(scoreChangeJustificationDescription),
-				},
-			},
-			"snooze_template": schema.SingleNestedAttribute{
-				Optional:    true,
-				Description: "Snooze alert settings.",
-				Attributes: map[string]schema.Attribute{
-					"days": schema.Int64Attribute{
-						Required:    true,
-						Description: "Number of days to snooze (1-365).",
-						Validators: []validator.Int64{
-							int64validator.Between(1, 365),
-						},
-					},
-					"reason":        optionalStringAttr("Reason for snoozing. Optional; empty string is treated as omitted."),
-					"justification": optionalStringAttr("Justification for snoozing. Optional; empty string is treated as omitted."),
-				},
-			},
+			"alert_dismissal_details": action_templates.ReasonJustificationSchema("Details regarding dismissed alerts.",
+				"The reason these alerts are being dismissed. Optional; empty string is treated as omitted.",
+				"More detailed reasoning as to why these alerts are being dismissed. Optional; empty string is treated as omitted."),
+			"alert_score_decrease_details": action_templates.ReasonJustificationSchema("Details regarding decreasing the score for the selected alerts.",
+				"The reason these alerts are having their score decreased. Optional; empty string is treated as omitted.",
+				scoreChangeJustificationDescription),
+			"alert_score_increase_details": action_templates.ReasonJustificationSchema("Details regarding increasing the score for the selected alerts.",
+				"The reason these alerts are having their score increased. Optional; empty string is treated as omitted.",
+				scoreChangeJustificationDescription),
+			"alert_score_specify_details": action_templates.ScoreSpecifySchema(scoreChangeJustificationDescription),
+			"snooze_template":             action_templates.SnoozeSchema(),
 
-			"aws_security_hub_template":        createExternalConfigTemplateSchema("AWS Security Hub"),
-			"aws_security_lake_template":       createExternalConfigTemplateSchema("AWS Security Lake"),
-			"aws_sqs_template":                 createExternalConfigTemplateSchema("AWS SQS"),
-			"coralogix_template":               createExternalConfigTemplateSchema("Coralogix"),
-			"gcp_pub_sub_template":             createExternalConfigTemplateSchema("GCP Pub/Sub"),
-			"pager_duty_template":              createExternalConfigTemplateSchema("PagerDuty"),
-			"opsgenie_template":                createExternalConfigTemplateSchema("Opsgenie"),
-			"snowflake_template":               createExternalConfigTemplateSchema("Snowflake"),
-			"splunk_template":                  createExternalConfigTemplateSchema("Splunk"),
-			"tines_template":                   createExternalConfigTemplateSchema("Tines"),
-			"torq_template":                    createExternalConfigTemplateSchema("Torq"),
-			"webhook_template":                 createExternalConfigTemplateSchema("Webhook"),
-			"ms_teams_template":                createExternalConfigTemplateSchema("Microsoft Teams"),
-			"chronicle_template":               createExternalConfigTemplateSchema("Google Chronicle"),
-			"servicenow_incidents_template":    createExternalConfigTemplateSchema("ServiceNow Incidents"),
-			"servicenow_si_incidents_template": createExternalConfigTemplateSchema("ServiceNow Security Incidents"),
-			"monday_template":                  createExternalConfigTemplateSchema("Monday.com"),
-			"linear_template":                  createExternalConfigTemplateSchema("Linear"),
-			"aws_sns_template":                 createExternalConfigTemplateSchema("AWS SNS"),
-			"datadog_template":                 createDatadogTemplateSchema(),
-			"cribl_template":                   createExternalConfigTemplateSchema("Cribl"),
-			"opus_template":                    createExternalConfigTemplateSchema("Opus"),
-			"panther_template":                 createExternalConfigTemplateSchema("Panther"),
+			"datadog_template":      action_templates.DatadogSchema(automationSubject, true),
+			"opus_template":         action_templates.ExternalConfigSchema("Opus", automationSubject, true),
+			"api_token_template":    action_templates.ExternalConfigSchema("API Token", automationSubject, true),
+			"azure_devops_template": action_templates.ExternalConfigWithParentSchema("Azure DevOps", automationSubject, "Automatically nest under parent issue."),
+			"jira_cloud_template":   action_templates.ExternalConfigWithParentSchema("Jira Cloud", automationSubject, "Automatically nest under this parent issue."),
+			"jira_server_template":  action_templates.ExternalConfigWithParentSchema("Jira Server", automationSubject, "Automatically nest under this parent issue."),
 
-			"sumo_logic_template":     createExternalConfigTemplateSchema("Sumo Logic"),
-			"azure_sentinel_template": createExternalConfigTemplateSchema("Azure Sentinel"),
-			"api_token_template":      createExternalConfigTemplateSchema("API Token"),
-
-			"azure_devops_template": createExternalConfigWithParentTemplateSchema("Azure DevOps", "Automatically nest under parent issue."),
-			"jira_cloud_template":   createExternalConfigWithParentTemplateSchema("Jira Cloud", "Automatically nest under this parent issue."),
-			"jira_server_template":  createExternalConfigWithParentTemplateSchema("Jira Server", "Automatically nest under this parent issue."),
-
-			"slack_template": createExternalConfigTemplateSchema("Slack"),
 			"email_template": schema.SingleNestedAttribute{
 				Optional:    true,
 				Description: "Email settings. Provide at least one recipient mode: `email`, `asset_tag_keys`, or `custom_tag_keys`.",
@@ -479,17 +331,8 @@ func (r *automationV2Resource) Schema(_ context.Context, req resource.SchemaRequ
 					},
 				},
 			},
-			"remediation_template": schema.SingleNestedAttribute{
-				Optional:    true,
-				Description: "Remediation (Auto Remediate) settings.",
-				Attributes: map[string]schema.Attribute{
-					"remediation_action": schema.StringAttribute{
-						Required:    true,
-						Description: "The remediation action ID to run (e.g. `AWS-S3-004`).",
-					},
-				},
-			},
-		},
+			"remediation_template": action_templates.RemediationSchema(),
+		}),
 	}
 }
 
