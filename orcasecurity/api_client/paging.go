@@ -34,12 +34,20 @@ func paginateOffset[T any](client *APIClient, path string, filters listFilters, 
 
 // page decodes one response into its rows; nil rows means the list key is missing.
 func paginateOffsetWith[T any](client *APIClient, path string, filters listFilters, limit, maxPages int, page func(*APIResponse) (*[]T, error)) ([]T, error) {
+	return paginateOffsetQuery(client, path, filters.query(), limit, maxPages, page)
+}
+
+// base may repeat a key (multi-value filters); it is never modified.
+func paginateOffsetQuery[T any](client *APIClient, path string, base url.Values, limit, maxPages int, page func(*APIResponse) (*[]T, error)) ([]T, error) {
 	var all []T
 	for n := 0; ; n++ {
 		if n >= maxPages {
 			return nil, fmt.Errorf("%s: exceeded %d pages; aborting to avoid unbounded paging", path, maxPages)
 		}
-		query := filters.query()
+		query := url.Values{}
+		for key, values := range base {
+			query[key] = append([]string(nil), values...)
+		}
 		query.Set("limit", strconv.Itoa(limit))
 		// Offset by rows accumulated, not page*limit — DRF clamps limit, so advancing by
 		// the requested limit would skip rows the server declined to serve.
