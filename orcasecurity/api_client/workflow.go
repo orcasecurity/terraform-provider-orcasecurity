@@ -274,7 +274,7 @@ func errorText(v any) string {
 	return ""
 }
 
-// Not retried: a replay would convert twice. Items are converted independently: a failed item does not undo the converted ones, and the request itself succeeds.
+// Sent once, never replayed. Per-item failures come back in a 200 response.
 func (client *APIClient) ConvertAutomationsToWorkflows(ids []string) (*ConvertAutomationsResult, error) {
 	payload := struct {
 		AutomationIDs []string `json:"automation_ids"`

@@ -38,7 +38,7 @@ action "orcasecurity_convert_automations" "convert" {
    terraform apply -invoke=action.orcasecurity_convert_automations.convert -var 'automation_ids=["<automation id>"]'
    ```
 
-   For each automation the action reports the ID and name of the new workflow. The automation is disabled, not deleted, and the new workflow carries its trigger, business units and actions. If an automation cannot be converted, the action fails and lists the reason for each one; the others stay converted. Running it again for an automation that was already converted reports "already converted to workflow <id>" and creates nothing. Alternatively, use the migration option in the Orca UI to convert the automation and note the ID of the new workflow.
+   For each automation the action reports the ID and name of the new workflow. The automation is disabled, not deleted, and the new workflow carries its trigger, business units and actions. If an automation cannot be converted, the action fails and lists the reason for each one; the others stay converted. Running it again for an automation that was already converted reports "already converted to workflow <id>" and creates nothing (if that workflow was deleted since, importing its ID fails). Alternatively, use the migration option in the Orca UI to convert the automation and note the ID of the new workflow.
 
 2. In one change to your configuration, delete the `resource "orcasecurity_automation_v2"` block (and the `action` block), add a `removed` block so Terraform forgets the automation but leaves it (disabled) in Orca, and add an `import` block for each new workflow:
 

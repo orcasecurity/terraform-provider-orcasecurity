@@ -137,6 +137,7 @@ func definitionChanged(plan, state *workflowModel) (bool, error) {
 	if err != nil {
 		return true, nil
 	}
+	planned.SiemToken, current.SiemToken = strings.ToLower(planned.SiemToken), strings.ToLower(current.SiemToken)
 	return !reflect.DeepEqual(planned, current), nil
 }
 

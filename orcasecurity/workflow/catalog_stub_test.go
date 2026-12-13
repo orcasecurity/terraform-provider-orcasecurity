@@ -171,3 +171,27 @@ resource "orcasecurity_workflow" "t" {
 		},
 	})
 }
+
+func TestWorkflowSiemTokenCaseOnlyChangeSendsNoDefinition(t *testing.T) {
+	stub := testutils.StartWorkflowStub(t)
+	lower := catalogConfig(`siem_token = "` + tokenA + `"`)
+	upper := catalogConfig(`siem_token = "` + strings.ToUpper(tokenA) + `"`)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: lower, Check: resource.TestCheckResourceAttr(address, "version", "1")},
+			{Config: upper, Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(address, "version", "1"),
+				func(*terraform.State) error {
+					for _, patch := range stub.Writes("PATCH") {
+						if patch.Body["definition"] != nil {
+							return fmt.Errorf("a case-only change sent a definition: %v", patch.Body)
+						}
+					}
+					return nil
+				},
+			)},
+			{Config: upper, PlanOnly: true},
+		},
+	})
+}
