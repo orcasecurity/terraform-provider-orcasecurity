@@ -230,7 +230,7 @@ func (s *WorkflowStub) insert(body map[string]any) map[string]any {
 	s.next++
 	wf := map[string]any{
 		"id": fmt.Sprintf("00000000-0000-4000-8000-%012d", s.next), "organization": "org-1", "description": "",
-		"status": "enabled", "end_time": nil, "business_units": []any{}, "is_global": true, "version": 0,
+		"status": "enabled", "end_time": nil, "siem_token": nil, "business_units": []any{}, "is_global": true, "version": 0,
 		"priority": len(s.workflows) + 1,
 	}
 	s.workflows = append(s.workflows, wf)
@@ -253,6 +253,7 @@ func (s *WorkflowStub) apply(wf, body map[string]any) {
 	if def, ok := body["definition"].(map[string]any); ok {
 		wf["version"] = wf["version"].(int) + 1
 		wf["definition"] = defaultedDefinition(def)
+		wf["siem_token"] = def["siem_token"]
 	}
 }
 

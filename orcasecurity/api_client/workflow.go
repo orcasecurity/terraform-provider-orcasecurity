@@ -29,6 +29,7 @@ type Workflow struct {
 	UpdatedAt      string              `json:"updated_at,omitempty"`
 	CreatorName    string              `json:"creator_name,omitempty"`
 	CreatorType    string              `json:"creator_type,omitempty"`
+	SiemToken      *string             `json:"siem_token,omitempty"`
 }
 
 func (w Workflow) DescriptionText() string {
@@ -62,8 +63,9 @@ type WorkflowTrigger struct {
 }
 
 type WorkflowDefinition struct {
-	Start string         `json:"start"`
-	Steps []WorkflowStep `json:"steps"`
+	Start     string         `json:"start"`
+	Steps     []WorkflowStep `json:"steps"`
+	SiemToken string         `json:"siem_token,omitempty"`
 }
 
 type WorkflowStep struct {

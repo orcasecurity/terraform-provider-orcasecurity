@@ -2,6 +2,8 @@ package workflow
 
 import (
 	"context"
+	"regexp"
+	"strings"
 	"terraform-provider-orcasecurity/orcasecurity/tfvalidate"
 
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
@@ -15,6 +17,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
+
+var siemTokenPattern = regexp.MustCompile(`^(?:` + strings.Trim(uuidPattern.String(), "^$") + `)?$`)
 
 const maxWaitSeconds = 60 * 60 * 24 * 365
 
@@ -99,7 +103,7 @@ func (r *workflowResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			},
 			"version": schema.Int64Attribute{
 				Computed:      true,
-				Description:   "Version of the workflow definition. Every change to `start` or `steps` creates a new version; other changes keep it.",
+				Description:   "Version of the workflow definition. Every change to `start`, `steps` or `siem_token` creates a new version; other changes keep it.",
 				PlanModifiers: []planmodifier.Int64{versionUnlessDefinitionChanges{}},
 			},
 			"name": schema.StringAttribute{
@@ -131,6 +135,13 @@ func (r *workflowResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				Optional:      true,
 				Computed:      true,
 				Description:   "End time for the workflow (ISO 8601 format). The workflow stops triggering new runs after this time. Changes made in the Orca UI are adopted when omitted; set to an empty string to clear it.",
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+			},
+			"siem_token": schema.StringAttribute{
+				Optional:      true,
+				Computed:      true,
+				Description:   "ID of the Orca API token a SIEM uses to pull the alerts matching the trigger query (the API token step of the workflow builder in the Orca UI). A token can serve one workflow. Changes made in the Orca UI are adopted when omitted; set to an empty string to detach it.",
+				Validators:    []validator.String{stringvalidator.RegexMatches(siemTokenPattern, "must be a UUID or an empty string")},
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"priority": schema.Int64Attribute{

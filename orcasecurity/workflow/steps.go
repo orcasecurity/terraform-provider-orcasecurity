@@ -121,6 +121,9 @@ func definitionToAPI(m *workflowModel) (*api_client.WorkflowDefinition, error) {
 		}
 		def.Steps = append(def.Steps, step)
 	}
+	if tfconv.StringIsSet(m.SiemToken) {
+		def.SiemToken = m.SiemToken.ValueString()
+	}
 	return def, nil
 }
 

@@ -340,13 +340,14 @@ Every change to `start` or `steps` creates a new workflow `version`. Terraform s
 - `description` (String) Workflow description. Changes made in the Orca UI are adopted when omitted; set to an empty string to clear it.
 - `end_time` (String) End time for the workflow (ISO 8601 format). The workflow stops triggering new runs after this time. Changes made in the Orca UI are adopted when omitted; set to an empty string to clear it.
 - `priority` (Number) Evaluation-order priority (1 = evaluated first). Priorities form a single global ordering across all workflows in the organization; the server renumbers other workflows whenever one moves. Omit to leave ordering unmanaged by Terraform. Setting it requires a token with the global Rules Create (admin) permission. A value above the organization's current highest priority is clamped by the server: on create Terraform warns, on update the apply fails and reports the actual placement.
+- `siem_token` (String) ID of the Orca API token a SIEM uses to pull the alerts matching the trigger query (the API token step of the workflow builder in the Orca UI). A token can serve one workflow. Changes made in the Orca UI are adopted when omitted; set to an empty string to detach it.
 - `status` (String) Workflow status. Valid values: 'enabled', 'disabled'. Enabling requires business units unless the workflow is global. Changes made in the Orca UI are adopted when omitted.
 
 ### Read-Only
 
 - `id` (String) Workflow ID.
 - `organization_id` (String) ID of the organization that owns the workflow.
-- `version` (Number) Version of the workflow definition. Every change to `start` or `steps` creates a new version; other changes keep it.
+- `version` (Number) Version of the workflow definition. Every change to `start`, `steps` or `siem_token` creates a new version; other changes keep it.
 
 <a id="nestedatt--steps"></a>
 ### Nested Schema for `steps`
@@ -485,7 +486,6 @@ Optional:
 
 - `ai_agent_template` (Attributes) Run an AI agent on the alert. Set exactly one of `custom_agent_id` or `core_agent_id`. (see [below for nested schema](#nestedatt--steps--integration_action--ai_agent_template))
 - `aws_security_hub_template` (Attributes) AWS Security Hub template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--aws_security_hub_template))
-- `aws_security_lake_template` (Attributes) AWS Security Lake template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--aws_security_lake_template))
 - `aws_sns_template` (Attributes) AWS SNS template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--aws_sns_template))
 - `aws_sqs_template` (Attributes) AWS SQS template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--aws_sqs_template))
 - `azure_devops_template` (Attributes) Azure DevOps template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--azure_devops_template))
@@ -500,6 +500,7 @@ Optional:
 - `jira_server_template` (Attributes) Jira Server template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--jira_server_template))
 - `linear_template` (Attributes) Linear template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--linear_template))
 - `monday_template` (Attributes) Monday.com template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--monday_template))
+- `moose_template` (Attributes) Moose template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--moose_template))
 - `ms_teams_template` (Attributes) Microsoft Teams template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--ms_teams_template))
 - `opsgenie_template` (Attributes) Opsgenie template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--opsgenie_template))
 - `pager_duty_template` (Attributes) PagerDuty template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--pager_duty_template))
@@ -530,14 +531,6 @@ Optional:
 Required:
 
 - `external_config_id` (String) AWS Security Hub external service config UUID.
-
-
-<a id="nestedatt--steps--integration_action--aws_security_lake_template"></a>
-### Nested Schema for `steps.integration_action.aws_security_lake_template`
-
-Required:
-
-- `external_config_id` (String) AWS Security Lake external service config UUID.
 
 
 <a id="nestedatt--steps--integration_action--aws_sns_template"></a>
@@ -664,6 +657,14 @@ Required:
 Required:
 
 - `external_config_id` (String) Monday.com external service config UUID.
+
+
+<a id="nestedatt--steps--integration_action--moose_template"></a>
+### Nested Schema for `steps.integration_action.moose_template`
+
+Required:
+
+- `external_config_id` (String) Moose external service config UUID.
 
 
 <a id="nestedatt--steps--integration_action--ms_teams_template"></a>

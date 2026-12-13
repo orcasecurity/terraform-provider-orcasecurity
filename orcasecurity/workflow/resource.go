@@ -115,6 +115,10 @@ func modelFromAPI(w *api_client.Workflow, prior *workflowModel) (workflowModel, 
 		OrganizationID:  types.StringValue(w.OrganizationID),
 		ApplyOnExisting: prior.ApplyOnExisting,
 		Start:           types.StringValue(w.Definition.Start),
+		SiemToken:       types.StringValue(""),
+	}
+	if w.SiemToken != nil {
+		model.SiemToken = types.StringValue(*w.SiemToken)
 	}
 	if w.EndTime != nil {
 		model.EndTime = tfconv.NormalizeEndTime(prior.EndTime, *w.EndTime)
@@ -248,6 +252,12 @@ func applyComputed(plan *workflowModel, instance *api_client.Workflow) {
 	plan.Status = types.StringValue(normalizeStatus(instance.Status))
 	if plan.BusinessUnits.IsUnknown() || plan.BusinessUnits.IsNull() {
 		plan.BusinessUnits = businessUnitSet(instance.BusinessUnits)
+	}
+	if plan.SiemToken.IsUnknown() {
+		plan.SiemToken = types.StringValue("")
+		if instance.SiemToken != nil {
+			plan.SiemToken = types.StringValue(*instance.SiemToken)
+		}
 	}
 	if plan.Description.IsUnknown() {
 		plan.Description = types.StringValue(instance.DescriptionText())

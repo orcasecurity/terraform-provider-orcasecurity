@@ -232,12 +232,30 @@ func aiAgentSpec() integrationSpec {
 	}
 }
 
+var serviceNowTypes = map[string]string{"servicenow_incidents_template": "ITSM", "servicenow_si_incidents_template": "SIR"}
+
+func encodeWithType(incidentType string, inner func(v any) (map[string]interface{}, *string)) func(v any) (map[string]interface{}, *string) {
+	return func(v any) (map[string]interface{}, *string) {
+		data, ext := inner(v)
+		data["type"] = incidentType
+		return data, ext
+	}
+}
+
 func buildIntegrationSpecs() []integrationSpec {
 	var specs []integrationSpec
 	for _, s := range action_templates.ExternalConfigSpecs {
-		specs = append(specs, externalConfigSpec(s.Attr, s.Label, s.ActionType))
+		if s.Attr == "aws_security_lake_template" {
+			continue
+		}
+		spec := externalConfigSpec(s.Attr, s.Label, s.ActionType)
+		if incidentType, ok := serviceNowTypes[s.Attr]; ok {
+			spec.encode = encodeWithType(incidentType, spec.encode)
+		}
+		specs = append(specs, spec)
 	}
 	return append(specs,
+		externalConfigSpec("moose_template", "Moose", api_client.AutomationMooseID),
 		externalConfigSpec("azure_devops_template", "Azure DevOps", api_client.AutomationAzureDevopsID),
 		parentSpec("jira_cloud_template", "Jira Cloud", api_client.AutomationJiraID),
 		parentSpec("jira_server_template", "Jira Server", api_client.AutomationJiraServerID),

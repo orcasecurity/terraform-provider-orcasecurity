@@ -37,6 +37,7 @@ type workflowDataModel struct {
 	OrganizationID types.String  `tfsdk:"organization_id"`
 	Trigger        *triggerModel `tfsdk:"trigger"`
 	Start          types.String  `tfsdk:"start"`
+	SiemToken      types.String  `tfsdk:"siem_token"`
 	Steps          []stepModel   `tfsdk:"steps"`
 }
 
@@ -96,6 +97,7 @@ var dataSourceDescriptions = map[string]string{
 	"description":    "Workflow description. Empty when the workflow has none.",
 	"status":         "Workflow status: 'enabled' or 'disabled'.",
 	"business_units": "IDs of the business units the workflow applies to. Empty when the workflow is global.",
+	"siem_token":     "ID of the API token a SIEM uses to pull the alerts matching the trigger query. Empty when there is none.",
 	"end_time":       "End time for the workflow (ISO 8601 format). The workflow stops triggering new runs after this time. Empty when the workflow has no end time.",
 }
 
@@ -181,6 +183,6 @@ func (d *workflowDataSource) Read(ctx context.Context, req datasource.ReadReques
 	resp.Diagnostics.Append(resp.State.Set(ctx, workflowDataModel{
 		ID: model.ID, Name: model.Name, Description: model.Description, Status: model.Status,
 		BusinessUnits: model.BusinessUnits, EndTime: model.EndTime, Priority: model.Priority, Version: model.Version,
-		OrganizationID: model.OrganizationID, Trigger: model.Trigger, Start: model.Start, Steps: model.Steps,
+		OrganizationID: model.OrganizationID, Trigger: model.Trigger, Start: model.Start, SiemToken: model.SiemToken, Steps: model.Steps,
 	})...)
 }

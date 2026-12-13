@@ -25,6 +25,7 @@ func (versionUnlessDefinitionChanges) PlanModifyInt64(ctx context.Context, req p
 	var planStart, stateStart types.String
 	var planSteps, stateSteps types.List
 	var planTrigger, stateTrigger types.Object
+	var planToken, stateToken types.String
 	for _, pair := range []struct {
 		name        string
 		plan, state any
@@ -32,6 +33,7 @@ func (versionUnlessDefinitionChanges) PlanModifyInt64(ctx context.Context, req p
 		{"start", &planStart, &stateStart},
 		{stepsAttr, &planSteps, &stateSteps},
 		{"trigger", &planTrigger, &stateTrigger},
+		{"siem_token", &planToken, &stateToken},
 	} {
 		resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root(pair.name), pair.plan)...)
 		resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root(pair.name), pair.state)...)
@@ -39,7 +41,8 @@ func (versionUnlessDefinitionChanges) PlanModifyInt64(ctx context.Context, req p
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if planStart.Equal(stateStart) && planSteps.Equal(stateSteps) && planTrigger.Equal(stateTrigger) {
+	if planStart.Equal(stateStart) && planSteps.Equal(stateSteps) && planTrigger.Equal(stateTrigger) &&
+		(planToken.IsUnknown() || planToken.Equal(stateToken)) {
 		resp.PlanValue = req.StateValue
 	}
 }

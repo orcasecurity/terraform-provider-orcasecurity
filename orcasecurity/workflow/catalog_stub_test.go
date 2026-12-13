@@ -1,0 +1,95 @@
+package workflow_test
+
+import (
+	"fmt"
+	"regexp"
+	"testing"
+
+	"terraform-provider-orcasecurity/orcasecurity"
+	"terraform-provider-orcasecurity/orcasecurity/internal/testutils"
+
+	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
+)
+
+const (
+	tokenA = "3b1d7a52-0000-4000-8000-00000000000a"
+	tokenB = "3b1d7a52-0000-4000-8000-00000000000b"
+)
+
+func catalogConfig(extra string) string {
+	return orcasecurity.TestProviderConfig + fmt.Sprintf(`
+resource "orcasecurity_workflow" "t" {
+  name    = "tf-catalog"
+  start   = "moose"
+  trigger = { sonar_query = %s }
+  %s
+  steps = [
+    { id = "moose", next = "itsm", integration_action = { moose_template = { external_config_id = "cfg-moose" } } },
+    { id = "itsm", next = "sir", integration_action = { servicenow_incidents_template = { external_config_id = "cfg-itsm" } } },
+    { id = "sir", next = "end", integration_action = { servicenow_si_incidents_template = { external_config_id = "cfg-sir" } } },
+    { id = "end", end = {} },
+  ]
+}
+`, query, extra)
+}
+
+func TestWorkflowMooseAndServiceNowStepsSendTheirTypes(t *testing.T) {
+	stub := testutils.StartWorkflowStub(t)
+	config := catalogConfig("")
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: config, Check: func(*terraform.State) error {
+				def := stub.Writes("POST")[0].Body["definition"].(map[string]any)
+				steps := def["steps"].([]any)
+				action := func(i int) map[string]any { return steps[i].(map[string]any)["action"].(map[string]any) }
+				if action(0)["action_type"] != float64(25) {
+					return fmt.Errorf("moose step sent %v", action(0))
+				}
+				for i, want := range map[int]string{1: "ITSM", 2: "SIR"} {
+					data := action(i)["params"].(map[string]any)["data"].(map[string]any)
+					if data["type"] != want {
+						return fmt.Errorf("step %d data = %v, want type %s", i, data, want)
+					}
+				}
+				return nil
+			}},
+			{Config: config, PlanOnly: true},
+		},
+	})
+}
+
+func TestWorkflowSiemTokenAttachChangeAndDetach(t *testing.T) {
+	stub := testutils.StartWorkflowStub(t)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: catalogConfig(""), Check: resource.TestCheckResourceAttr(address, "siem_token", "")},
+			{Config: catalogConfig(`siem_token = "` + tokenA + `"`), Check: resource.TestCheckResourceAttr(address, "siem_token", tokenA)},
+			{Config: catalogConfig(""), PlanOnly: true},
+			{Config: catalogConfig(`siem_token = "` + tokenB + `"`), Check: resource.TestCheckResourceAttr(address, "siem_token", tokenB)},
+			{Config: catalogConfig(`siem_token = ""`), Check: func(*terraform.State) error {
+				patches := stub.Writes("PATCH")
+				last := patches[len(patches)-1].Body["definition"].(map[string]any)
+				if _, sent := last["siem_token"]; sent {
+					return fmt.Errorf("detaching must send a definition without siem_token: %v", last)
+				}
+				return nil
+			}},
+			{Config: catalogConfig(`siem_token = ""`), PlanOnly: true},
+		},
+	})
+}
+
+func TestWorkflowSiemTokenMustBeAUUID(t *testing.T) {
+	testutils.StartWorkflowStub(t)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{{
+			Config:      catalogConfig(`siem_token = "nope"`),
+			PlanOnly:    true,
+			ExpectError: regexp.MustCompile("UUID"),
+		}},
+	})
+}
