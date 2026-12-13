@@ -105,10 +105,10 @@ func modelFromAPI(w *api_client.Workflow, prior *workflowModel) (workflowModel, 
 	model := workflowModel{
 		ID:              types.StringValue(w.ID),
 		Name:            types.StringValue(w.Name),
-		Description:     tfconv.StringOrNull(w.DescriptionText()),
+		Description:     types.StringValue(w.DescriptionText()),
 		Status:          types.StringValue(normalizeStatus(w.Status)),
 		BusinessUnits:   businessUnitSet(w.BusinessUnits),
-		EndTime:         types.StringNull(),
+		EndTime:         types.StringValue(""),
 		Priority:        prior.Priority,
 		Version:         types.Int64PointerValue(w.Version),
 		OrganizationID:  types.StringValue(w.OrganizationID),
@@ -249,14 +249,13 @@ func applyComputed(plan *workflowModel, instance *api_client.Workflow) {
 		plan.BusinessUnits = businessUnitSet(instance.BusinessUnits)
 	}
 	if plan.Description.IsUnknown() {
-		plan.Description = tfconv.StringOrNull(instance.DescriptionText())
+		plan.Description = types.StringValue(instance.DescriptionText())
 	}
 	switch {
 	case instance.EndTime != nil:
 		plan.EndTime = tfconv.NormalizeEndTime(plan.EndTime, *instance.EndTime)
-	case tfconv.Known(plan.EndTime) && plan.EndTime.ValueString() == "":
 	default:
-		plan.EndTime = types.StringNull()
+		plan.EndTime = types.StringValue("")
 	}
 }
 

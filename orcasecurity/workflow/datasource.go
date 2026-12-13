@@ -92,10 +92,20 @@ func computedAttribute(a schema.Attribute) dsschema.Attribute {
 	panic(fmt.Sprintf("workflow data source: unsupported attribute type %T", a))
 }
 
+var dataSourceDescriptions = map[string]string{
+	"description": "Workflow description. Empty when the workflow has none.",
+	"end_time":    "End time for the workflow (ISO 8601 format). The workflow stops triggering new runs after this time. Empty when the workflow has no end time.",
+}
+
 func (d *workflowDataSource) Schema(ctx context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	var resourceSchema resource.SchemaResponse
 	(&workflowResource{}).Schema(ctx, resource.SchemaRequest{}, &resourceSchema)
 	attrs := computedAttributes(resourceSchema.Schema.Attributes)
+	for name, description := range dataSourceDescriptions {
+		attr := attrs[name].(dsschema.StringAttribute)
+		attr.Description = description
+		attrs[name] = attr
+	}
 	attrs["id"] = dsschema.StringAttribute{
 		Optional:    true,
 		Computed:    true,
