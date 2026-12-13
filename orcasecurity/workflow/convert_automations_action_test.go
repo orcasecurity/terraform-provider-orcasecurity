@@ -64,6 +64,19 @@ func TestSummarizeConversionReportsEveryFailure(t *testing.T) {
 	}
 }
 
+func TestSummarizeConversionTreatsAlreadyConvertedWithWorkflowAsDone(t *testing.T) {
+	result := &api_client.ConvertAutomationsResult{Failed: []api_client.AutomationConversionFailure{
+		{AutomationID: okID1, StatusCode: 409, WorkflowID: "w9", Error: []byte(`"Automation is already converted to workflow w9"`)},
+	}}
+	messages, diags := workflow.SummarizeConversion([]string{okID1}, result)
+	if diags.HasError() {
+		t.Fatalf("a re-run must be idempotent: %v", diags)
+	}
+	if len(messages) != 1 || !strings.Contains(messages[0], "already converted to workflow w9") {
+		t.Errorf("messages = %q", messages)
+	}
+}
+
 func convertConfig(ids ...string) string {
 	quoted := make([]string, len(ids))
 	for i, id := range ids {
@@ -165,9 +178,9 @@ func TestConvertAutomationsActionInvokedWithTerraform(t *testing.T) {
 		t.Fatalf("expected a failure when an automation cannot be converted:\n%s", out)
 	}
 	for _, want := range []string{
-		"Failed to convert automation " + okID1 + ": Automation is already converted to workflow",
+		"Automation " + okID1 + " is already converted to workflow",
 		"Failed to convert automation " + badID + ": Automation is not found",
-		"2 of 2 automations were not converted",
+		"1 of 2 automations were not converted",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)

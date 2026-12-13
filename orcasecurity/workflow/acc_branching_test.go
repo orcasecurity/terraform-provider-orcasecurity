@@ -62,5 +62,6 @@ func TestAccWorkflow_SiemToken(t *testing.T) {
 		resource.TestStep{Config: with, Check: resource.TestCheckResourceAttr("orcasecurity_workflow.test", "siem_token", token)},
 		resource.TestStep{Config: with, PlanOnly: true},
 		resource.TestStep{Config: without, Check: resource.TestCheckResourceAttr("orcasecurity_workflow.test", "siem_token", "")},
+		resource.TestStep{Config: without, PlanOnly: true},
 	)
 }

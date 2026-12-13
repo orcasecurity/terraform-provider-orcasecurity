@@ -40,6 +40,7 @@ const AutomationAwsSqsID = 33
 const AutomationAwsSnsID = 34
 const AutomationAwsSecurityLakeID = 25
 const AutomationMooseID = 25
+const AutomationAwsLambdaID = 43
 const AutomationAzureDevopsID = 17
 
 // Data & Analytics

@@ -498,6 +498,7 @@ Optional:
 - `gcp_pub_sub_template` (Attributes) GCP Pub/Sub template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--gcp_pub_sub_template))
 - `jira_cloud_template` (Attributes) Jira Cloud template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--jira_cloud_template))
 - `jira_server_template` (Attributes) Jira Server template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--jira_server_template))
+- `lambda_template` (Attributes) AWS Lambda template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--lambda_template))
 - `linear_template` (Attributes) Linear template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--linear_template))
 - `monday_template` (Attributes) Monday.com template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--monday_template))
 - `moose_template` (Attributes) Moose template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--moose_template))
@@ -505,6 +506,7 @@ Optional:
 - `opsgenie_template` (Attributes) Opsgenie template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--opsgenie_template))
 - `pager_duty_template` (Attributes) PagerDuty template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--pager_duty_template))
 - `panther_template` (Attributes) Panther template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--panther_template))
+- `remediation_template` (Attributes) Remediation (Auto Remediate) settings. (see [below for nested schema](#nestedatt--steps--integration_action--remediation_template))
 - `servicenow_incidents_template` (Attributes) ServiceNow Incidents template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--servicenow_incidents_template))
 - `servicenow_si_incidents_template` (Attributes) ServiceNow Security Incidents template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--servicenow_si_incidents_template))
 - `slack_template` (Attributes) Slack template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--slack_template))
@@ -642,6 +644,14 @@ Optional:
 - `parent_issue` (String) Automatically nest under this parent issue.
 
 
+<a id="nestedatt--steps--integration_action--lambda_template"></a>
+### Nested Schema for `steps.integration_action.lambda_template`
+
+Required:
+
+- `external_config_id` (String) AWS Lambda external service config UUID.
+
+
 <a id="nestedatt--steps--integration_action--linear_template"></a>
 ### Nested Schema for `steps.integration_action.linear_template`
 
@@ -696,6 +706,14 @@ Required:
 Required:
 
 - `external_config_id` (String) Panther external service config UUID.
+
+
+<a id="nestedatt--steps--integration_action--remediation_template"></a>
+### Nested Schema for `steps.integration_action.remediation_template`
+
+Required:
+
+- `remediation_action` (String) The remediation action ID to run (e.g. `AWS-S3-004`).
 
 
 <a id="nestedatt--steps--integration_action--servicenow_incidents_template"></a>

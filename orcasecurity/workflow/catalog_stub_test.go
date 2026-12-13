@@ -101,6 +101,7 @@ resource "orcasecurity_workflow" "t" {
 		`{ multi_alerts = true }`: true,
 		`{ email = [], external_config_id = "cfg-email" }`: false,
 		`{ email = ["a@example.com"] }`:                    false,
+		`{ external_config_id = "cfg-email" }`:             false,
 	} {
 		step := resource.TestStep{Config: emailConfig(template), PlanOnly: true}
 		if wantErr {
@@ -145,5 +146,28 @@ func TestWorkflowSiemTokenMustBeAUUID(t *testing.T) {
 			PlanOnly:    true,
 			ExpectError: regexp.MustCompile("UUID"),
 		}},
+	})
+}
+
+func TestWorkflowRemediationAndLambdaStepsApplyWithoutDrift(t *testing.T) {
+	testutils.StartWorkflowStub(t)
+	config := orcasecurity.TestProviderConfig + fmt.Sprintf(`
+resource "orcasecurity_workflow" "t" {
+  name    = "tf-remediation"
+  start   = "fix"
+  trigger = { sonar_query = %s }
+  steps = [
+    { id = "fix", next = "fn", integration_action = { remediation_template = { remediation_action = "AWS-S3-004" } } },
+    { id = "fn", next = "end", integration_action = { lambda_template = { external_config_id = "cfg-lambda" } } },
+    { id = "end", end = {} },
+  ]
+}
+`, query)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: config, Check: resource.TestCheckResourceAttr(address, "steps.1.integration_action.lambda_template.external_config_id", "cfg-lambda")},
+			{Config: config, PlanOnly: true},
+		},
 	})
 }

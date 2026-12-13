@@ -2,6 +2,7 @@ package api_client
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"sort"
@@ -273,12 +274,15 @@ func errorText(v any) string {
 	return ""
 }
 
-// Items are converted independently: a failed item does not undo the converted ones, and the request itself succeeds.
+// Not retried: a replay would convert twice. Items are converted independently: a failed item does not undo the converted ones, and the request itself succeeds.
 func (client *APIClient) ConvertAutomationsToWorkflows(ids []string) (*ConvertAutomationsResult, error) {
 	payload := struct {
 		AutomationIDs []string `json:"automation_ids"`
 	}{AutomationIDs: ids}
-	resp, err := client.Post(workflowsPath+"/convert_automations", payload)
+	resp, err := client.PostCreate(workflowsPath+"/convert_automations", payload)
+	if errors.Is(err, ErrAmbiguousWrite) {
+		return nil, fmt.Errorf("the conversion may have partly completed, run the action again: automations that were converted are reported as already converted with their workflow: %w", err)
+	}
 	if err != nil {
 		return nil, err
 	}

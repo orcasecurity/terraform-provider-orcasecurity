@@ -15,11 +15,10 @@ import (
 // depends on: unique names, a new version for every write carrying a definition, defaulted step
 // fields in responses and priority renumbering.
 type WorkflowStub struct {
-	mu        sync.Mutex
-	workflows []map[string]any
-	next      int
-	converted map[string]string
-	// SiemTokenInDefinition makes the stub report siem_token inside the definition instead of at the top level.
+	mu                    sync.Mutex
+	workflows             []map[string]any
+	next                  int
+	converted             map[string]string
 	SiemTokenInDefinition bool
 	Requests              []WorkflowRequest
 }

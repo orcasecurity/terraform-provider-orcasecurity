@@ -92,6 +92,7 @@ func (a *convertAutomationsAction) Invoke(ctx context.Context, req action.Invoke
 
 func summarizeConversion(requested []string, result *api_client.ConvertAutomationsResult) ([]string, diag.Diagnostics) {
 	var messages, failures []string
+	alreadyConverted := 0
 	seen := map[string]bool{}
 	for _, item := range result.Converted {
 		seen[item.AutomationID] = true
@@ -99,6 +100,11 @@ func summarizeConversion(requested []string, result *api_client.ConvertAutomatio
 	}
 	for _, item := range result.Failed {
 		seen[item.AutomationID] = true
+		if item.StatusCode == 409 && item.WorkflowID != "" {
+			messages = append(messages, fmt.Sprintf("Automation %s is already converted to workflow %s", item.AutomationID, item.WorkflowID))
+			alreadyConverted++
+			continue
+		}
 		failures = append(failures, fmt.Sprintf("%s: %s", item.AutomationID, item.Reason()))
 	}
 	for _, id := range requested {
@@ -116,7 +122,7 @@ func summarizeConversion(requested []string, result *api_client.ConvertAutomatio
 	diags.AddError(
 		fmt.Sprintf("%d of %d automations were not converted", len(failures), len(requested)),
 		fmt.Sprintf("%d automation(s) were converted and stay converted. Running the action again reports them as already converted.\n\n%s",
-			len(result.Converted), strings.Join(failures, "\n")),
+			len(result.Converted)+alreadyConverted, strings.Join(failures, "\n")),
 	)
 	return messages, diags
 }

@@ -13,7 +13,7 @@ Actions need Terraform 1.14 or later. This action changes nothing in Terraform s
 
 ~> After converting, remove the `orcasecurity_automation_v2` resource block for the converted automation from your configuration (replace it with a `removed` block). Otherwise the next plan tries to enable the migrated automation again and the apply fails with "Can't enable automation that was migrated to a workflow".
 
-Automations are converted independently. If some cannot be converted (for example an automation with no query, in test mode, or without business units), the action fails and lists each of them with the reason, and the automations that could be converted stay converted. Running the action again for an automation that was already converted reports it as "already converted" and creates nothing, so rerun it with only the automations that are left.
+Automations are converted independently. If some cannot be converted (for example an automation with no query, in test mode, or without business units), the action fails and lists each of them with the reason, and the automations that could be converted stay converted. Running the action again for an automation that was already converted reports it as "already converted to workflow <id>", counts it as done and creates nothing, so a re-run after a partial failure or a timeout is safe. The request is never retried automatically, because a retry could convert twice.
 
 ## Example Usage
 

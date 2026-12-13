@@ -73,7 +73,7 @@ func knownStringPtr(t types.String) *string {
 	return &v
 }
 
-func endTimeToAPI(t types.String) (value *string, clear bool) {
+func endTimeToAPI(t types.String) (value *string, clearValue bool) {
 	value = knownStringPtr(t)
 	if value != nil && *value == "" {
 		return nil, true

@@ -122,6 +122,20 @@ func datadogSpec() integrationSpec {
 	}
 }
 
+func remediationSpec() integrationSpec {
+	return integrationSpec{
+		attr:       "remediation_template",
+		actionType: api_client.AutomationRemediationID,
+		schema:     action_templates.RemediationSchema(),
+		encode: func(v any) (map[string]interface{}, *string) {
+			return map[string]interface{}{"remediation_action": v.(*action_templates.Remediation).RemediationAction.ValueString()}, nil
+		},
+		decode: func(data map[string]interface{}, _ *string) any {
+			return &action_templates.Remediation{RemediationAction: dataString(data, "remediation_action")}
+		},
+	}
+}
+
 func emailSpec() integrationSpec {
 	return integrationSpec{
 		attr:       "email_template",
@@ -263,10 +277,12 @@ func buildIntegrationSpecs() []integrationSpec {
 	}
 	return append(specs,
 		externalConfigSpec("moose_template", "Moose", api_client.AutomationMooseID),
+		externalConfigSpec("lambda_template", "AWS Lambda", api_client.AutomationAwsLambdaID),
 		externalConfigSpec("azure_devops_template", "Azure DevOps", api_client.AutomationAzureDevopsID),
 		parentSpec("jira_cloud_template", "Jira Cloud", api_client.AutomationJiraID),
 		parentSpec("jira_server_template", "Jira Server", api_client.AutomationJiraServerID),
 		datadogSpec(),
+		remediationSpec(),
 		emailSpec(),
 		aiAgentSpec(),
 	)

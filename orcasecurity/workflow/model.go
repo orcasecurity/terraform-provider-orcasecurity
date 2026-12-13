@@ -123,6 +123,7 @@ type integrationActionModel struct {
 	CoralogixTemplate             *action_templates.ExternalConfig           `tfsdk:"coralogix_template"`
 	CriblTemplate                 *action_templates.ExternalConfig           `tfsdk:"cribl_template"`
 	GcpPubSubTemplate             *action_templates.ExternalConfig           `tfsdk:"gcp_pub_sub_template"`
+	LambdaTemplate                *action_templates.ExternalConfig           `tfsdk:"lambda_template"`
 	LinearTemplate                *action_templates.ExternalConfig           `tfsdk:"linear_template"`
 	MondayTemplate                *action_templates.ExternalConfig           `tfsdk:"monday_template"`
 	MsTeamsTemplate               *action_templates.ExternalConfig           `tfsdk:"ms_teams_template"`
@@ -142,5 +143,6 @@ type integrationActionModel struct {
 	JiraServerTemplate            *action_templates.ExternalConfigWithParent `tfsdk:"jira_server_template"`
 	DatadogTemplate               *action_templates.Datadog                  `tfsdk:"datadog_template"`
 	EmailTemplate                 *emailModel                                `tfsdk:"email_template"`
+	RemediationTemplate           *action_templates.Remediation              `tfsdk:"remediation_template"`
 	AiAgentTemplate               *aiAgentModel                              `tfsdk:"ai_agent_template"`
 }

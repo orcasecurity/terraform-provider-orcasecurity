@@ -50,22 +50,44 @@ func TestBranchingStepsRoundTripThroughWireFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var generic map[string]any
-	if err := json.Unmarshal(wire, &generic); err != nil {
-		t.Fatal(err)
-	}
-	steps := generic["steps"].([]any)
-	byID := map[string]map[string]any{}
-	for _, raw := range steps {
-		step := raw.(map[string]any)
-		byID[step["id"].(string)] = step
-	}
+	byID := stepsByID(t, wire)
 	for _, id := range []string{"route", "ask"} {
 		if _, hasNext := byID[id]["next"]; hasNext {
 			t.Errorf("step %s must not carry next: %v", id, byID[id])
 		}
 	}
-	route := byID["route"]["action"].(map[string]any)
+	assertSwitchWire(t, actionOf(byID["route"]))
+	if got := byID["fix"]["action"]; !reflect.DeepEqual(got, map[string]any{"type": "ai_fix_pr_action"}) {
+		t.Errorf("ai fix pr action = %v", got)
+	}
+	assertChangeStateWire(t, actionOf(byID["status"]), actionOf(byID["verify"]))
+	assertLlmWire(t, actionOf(byID["ask"]))
+
+	if out := roundTripBranching(t, wire); !reflect.DeepEqual(out, in) {
+		t.Errorf("round trip changed the steps:\n got %+v\nwant %+v", out, in)
+	}
+}
+
+func stepsByID(t *testing.T, wire []byte) map[string]map[string]any {
+	t.Helper()
+	var generic map[string]any
+	if err := json.Unmarshal(wire, &generic); err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]map[string]any{}
+	for _, raw := range generic["steps"].([]any) {
+		step := raw.(map[string]any)
+		byID[step["id"].(string)] = step
+	}
+	return byID
+}
+
+func actionOf(step map[string]any) map[string]any {
+	return step["action"].(map[string]any)
+}
+
+func assertSwitchWire(t *testing.T, route map[string]any) {
+	t.Helper()
 	cases := route["cases"].([]any)
 	if route["type"] != "switch" || len(cases) != 2 || cases[0].(map[string]any)["name"] != "critical" {
 		t.Errorf("unexpected switch wire shape: %v", route)
@@ -73,31 +95,28 @@ func TestBranchingStepsRoundTripThroughWireFormat(t *testing.T) {
 	if _, named := cases[1].(map[string]any)["name"]; named {
 		t.Errorf("an unnamed case must omit name: %v", cases[1])
 	}
-	if got := byID["fix"]["action"]; !reflect.DeepEqual(got, map[string]any{"type": "ai_fix_pr_action"}) {
-		t.Errorf("ai fix pr action = %v", got)
-	}
-	status := byID["status"]["action"].(map[string]any)
+}
+
+func assertChangeStateWire(t *testing.T, status, verify map[string]any) {
+	t.Helper()
 	if status["type"] != "change_state_action" || status["action_type"] != float64(44) ||
 		!reflect.DeepEqual(status["params"], map[string]any{"status": "in_progress", "reason": "triaged"}) {
 		t.Errorf("change status wire shape: %v", status)
 	}
-	verify := byID["verify"]["action"].(map[string]any)
 	verifyParams, _ := verify["params"].(map[string]any)
 	if verify["action_type"] != float64(45) || len(verifyParams) != 0 {
 		t.Errorf("verify wire shape: %v", verify)
 	}
-	llm := byID["ask"]["action"].(map[string]any)
+}
+
+func assertLlmWire(t *testing.T, llm map[string]any) {
+	t.Helper()
 	options := llm["options"].([]any)
 	if llm["type"] != "llm_condition" || llm["prompt"] != "Is this exploitable?" || len(options) != 2 {
 		t.Fatalf("llm wire shape: %v", llm)
 	}
 	if _, described := options[1].(map[string]any)["description"]; described {
 		t.Errorf("an option without description must omit it: %v", options[1])
-	}
-
-	out := roundTripBranching(t, wire)
-	if !reflect.DeepEqual(out, in) {
-		t.Errorf("round trip changed the steps:\n got %+v\nwant %+v", out, in)
 	}
 }
 

@@ -21,7 +21,7 @@ func TestWorkflowIntegrationsMatchTheUICatalog(t *testing.T) {
 		"torq_template": 16, "datadog_template": 18, "sumo_logic_template": 6, "splunk_template": 8, "cribl_template": 29,
 		"chronicle_template": 27, "azure_sentinel_template": 7, "moose_template": 25, "aws_security_hub_template": 37,
 		"snowflake_template": 26, "tines_template": 30, "coralogix_template": 36, "panther_template": 41,
-		"slack_template": 2, "ai_agent_template": 42,
+		"slack_template": 2, "ai_agent_template": 42, "remediation_template": 20, "lambda_template": 43,
 	}
 	got := map[string]int32{}
 	for _, spec := range integrationSpecs {
@@ -46,7 +46,7 @@ func TestWorkflowIntegrationsMatchTheUICatalog(t *testing.T) {
 }
 
 func TestWorkflowOffersNoGatedOrMislabelledIntegrations(t *testing.T) {
-	for _, attr := range []string{"remediation_template", "aws_lambda_template", "aws_security_lake_template"} {
+	for _, attr := range []string{"aws_security_lake_template"} {
 		if _, ok := integrationSpecByAttr[attr]; ok {
 			t.Errorf("workflow must not offer %s", attr)
 		}

@@ -38,7 +38,7 @@ action "orcasecurity_convert_automations" "convert" {
    terraform apply -invoke=action.orcasecurity_convert_automations.convert -var 'automation_ids=["<automation id>"]'
    ```
 
-   For each automation the action reports the ID and name of the new workflow. The automation is disabled, not deleted, and the new workflow carries its trigger, business units and actions. If an automation cannot be converted, the action fails and lists the reason for each one; the others stay converted. Running it again for an automation that was already converted reports "already converted" and creates nothing. Alternatively, use the migration option in the Orca UI to convert the automation and note the ID of the new workflow.
+   For each automation the action reports the ID and name of the new workflow. The automation is disabled, not deleted, and the new workflow carries its trigger, business units and actions. If an automation cannot be converted, the action fails and lists the reason for each one; the others stay converted. Running it again for an automation that was already converted reports "already converted to workflow <id>" and creates nothing. Alternatively, use the migration option in the Orca UI to convert the automation and note the ID of the new workflow.
 
 2. In one change to your configuration, delete the `resource "orcasecurity_automation_v2"` block (and the `action` block), add a `removed` block so Terraform forgets the automation but leaves it (disabled) in Orca, and add an `import` block for each new workflow:
 
@@ -97,7 +97,7 @@ The side-by-side example below shows one automation and the equivalent workflow.
 
 Differences to keep in mind:
 
-- Only the integrations offered by the workflow builder in the Orca UI are available. `remediation_template` (auto-remediation) and `aws_security_lake_template` are not available as workflow steps, and `opus_template` has no workflow step. `api_token_template` becomes the workflow's top-level `siem_token` attribute. In addition, `email_template` has no `asset_tag_keys` or `custom_tag_keys`. `azure_devops_template` has no `parent_issue`.
+- Only the integrations offered by the workflow builder in the Orca UI are available. `aws_security_lake_template` is not available as a workflow step, and `opus_template` has no workflow step. `api_token_template` becomes the workflow's top-level `siem_token` attribute. In addition, `email_template` has no `asset_tag_keys` or `custom_tag_keys`. `azure_devops_template` has no `parent_issue`.
 - `datadog_template`, `sumo_logic_template` and `chronicle_template` may omit `external_config_id` in a workflow when the organization has a single configuration of that integration.
 - `email_template` can set an email template through `external_config_id` instead of, or together with, `email`.
 - A workflow can branch with a `condition` step and pause with a `wait` step, which automations cannot.

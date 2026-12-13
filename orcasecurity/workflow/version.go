@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -42,7 +43,7 @@ func (versionUnlessDefinitionChanges) PlanModifyInt64(ctx context.Context, req p
 		return
 	}
 	if planStart.Equal(stateStart) && planSteps.Equal(stateSteps) && planTrigger.Equal(stateTrigger) &&
-		(planToken.IsUnknown() || planToken.Equal(stateToken)) {
+		(planToken.IsUnknown() || strings.EqualFold(planToken.ValueString(), stateToken.ValueString())) {
 		resp.PlanValue = req.StateValue
 	}
 }

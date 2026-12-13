@@ -1,9 +1,11 @@
 package api_client
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -67,5 +69,17 @@ func TestConvertAutomationsToWorkflowsRequiresDataKey(t *testing.T) {
 	})
 	if _, err := client.ConvertAutomationsToWorkflows([]string{"a1"}); err == nil {
 		t.Fatal("expected an error for a response without data")
+	}
+}
+
+func TestConvertAutomationsToWorkflowsIsNotReplayed(t *testing.T) {
+	calls := 0
+	client := workflowClient(t, func(req *http.Request) *http.Response {
+		calls++
+		return jsonResponse(502, `bad gateway`)
+	})
+	_, err := client.ConvertAutomationsToWorkflows([]string{"a1"})
+	if calls != 1 || !errors.Is(err, ErrAmbiguousWrite) || !strings.Contains(err.Error(), "run the action again") {
+		t.Errorf("calls = %d, err = %v", calls, err)
 	}
 }
