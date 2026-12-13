@@ -8,6 +8,7 @@ import (
 	"terraform-provider-orcasecurity/orcasecurity/tfconv"
 	"terraform-provider-orcasecurity/orcasecurity/tfvalidate"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -165,8 +166,8 @@ func emailSpec() integrationSpec {
 func encodeEmail(v any) (map[string]interface{}, *string) {
 	m := v.(*emailModel)
 	data := map[string]interface{}{}
-	if emails := tfconv.ListToStringSlice(m.Email); len(emails) > 0 {
-		data["email"] = emails
+	if tfconv.Known(m.Email) {
+		data["email"] = tfconv.ListToStringSliceNonNull(m.Email)
 	}
 	if tfconv.Known(m.MultiAlerts) {
 		data["multi_alerts"] = m.MultiAlerts.ValueBool()
@@ -176,13 +177,21 @@ func encodeEmail(v any) (map[string]interface{}, *string) {
 
 func decodeEmail(data map[string]interface{}, ext *string) any {
 	m := &emailModel{ExternalConfigID: tfconv.StringPtrOrNull(ext), Email: types.ListNull(types.StringType), MultiAlerts: types.BoolNull()}
-	if emails := stringsFrom(data["email"]); len(emails) > 0 {
-		m.Email = tfconv.StringSliceToListPreserveNull(types.ListNull(types.StringType), emails)
+	if _, ok := data["email"].([]interface{}); ok {
+		m.Email = types.ListValueMust(types.StringType, stringValuesOf(stringsFrom(data["email"])))
 	}
 	if b, ok := data["multi_alerts"].(bool); ok {
 		m.MultiAlerts = types.BoolValue(b)
 	}
 	return m
+}
+
+func stringValuesOf(values []string) []attr.Value {
+	out := make([]attr.Value, len(values))
+	for i, v := range values {
+		out[i] = types.StringValue(v)
+	}
+	return out
 }
 
 func stringsFrom(v any) []string {
