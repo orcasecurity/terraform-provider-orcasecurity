@@ -7,7 +7,7 @@ import (
 )
 
 func TestAutomationReadsActionType25AsSecurityLake(t *testing.T) {
-	setter, ok := extConfigTemplateSetters[api_client.AutomationMooseID]
+	setter, ok := extConfigTemplateSetters[api_client.AutomationAwsSecurityLakeID]
 	if !ok {
 		t.Fatal("no setter for action type 25")
 	}

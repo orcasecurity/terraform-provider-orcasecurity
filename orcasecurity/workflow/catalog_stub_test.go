@@ -22,11 +22,11 @@ func catalogConfig(extra string) string {
 	return orcasecurity.TestProviderConfig + fmt.Sprintf(`
 resource "orcasecurity_workflow" "t" {
   name    = "tf-catalog"
-  start   = "moose"
+  start   = "lake"
   trigger = { sonar_query = %s }
   %s
   steps = [
-    { id = "moose", next = "itsm", integration_action = { moose_template = { external_config_id = "cfg-moose" } } },
+    { id = "lake", next = "itsm", integration_action = { aws_security_lake_template = { external_config_id = "cfg-lake" } } },
     { id = "itsm", next = "sir", integration_action = { servicenow_incidents_template = { external_config_id = "cfg-itsm" } } },
     { id = "sir", next = "end", integration_action = { servicenow_si_incidents_template = { external_config_id = "cfg-sir" } } },
     { id = "end", end = {} },
@@ -35,7 +35,7 @@ resource "orcasecurity_workflow" "t" {
 `, query, extra)
 }
 
-func TestWorkflowMooseAndServiceNowStepsSendTheirTypes(t *testing.T) {
+func TestWorkflowSecurityLakeAndServiceNowStepsSendTheirTypes(t *testing.T) {
 	stub := testutils.StartWorkflowStub(t)
 	config := catalogConfig("")
 	resource.Test(t, resource.TestCase{
@@ -46,7 +46,7 @@ func TestWorkflowMooseAndServiceNowStepsSendTheirTypes(t *testing.T) {
 				steps := def["steps"].([]any)
 				action := func(i int) map[string]any { return steps[i].(map[string]any)["action"].(map[string]any) }
 				if action(0)["action_type"] != float64(25) {
-					return fmt.Errorf("moose step sent %v", action(0))
+					return fmt.Errorf("security lake step sent %v", action(0))
 				}
 				for i, want := range map[int]string{1: "ITSM", 2: "SIR"} {
 					data := action(i)["params"].(map[string]any)["data"].(map[string]any)

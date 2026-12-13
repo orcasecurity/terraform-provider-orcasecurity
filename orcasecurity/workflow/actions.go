@@ -266,9 +266,6 @@ func encodeWithType(incidentType string, inner func(v any) (map[string]interface
 func buildIntegrationSpecs() []integrationSpec {
 	var specs []integrationSpec
 	for _, s := range action_templates.ExternalConfigSpecs {
-		if s.Attr == "aws_security_lake_template" {
-			continue
-		}
 		spec := externalConfigSpec(s.Attr, s.Label, s.ActionType)
 		if incidentType, ok := serviceNowTypes[s.Attr]; ok {
 			spec.encode = encodeWithType(incidentType, spec.encode)
@@ -276,7 +273,6 @@ func buildIntegrationSpecs() []integrationSpec {
 		specs = append(specs, spec)
 	}
 	return append(specs,
-		externalConfigSpec("moose_template", "Moose", api_client.AutomationMooseID),
 		externalConfigSpec("lambda_template", "AWS Lambda", api_client.AutomationAwsLambdaID),
 		externalConfigSpec("azure_devops_template", "Azure DevOps", api_client.AutomationAzureDevopsID),
 		parentSpec("jira_cloud_template", "Jira Cloud", api_client.AutomationJiraID),

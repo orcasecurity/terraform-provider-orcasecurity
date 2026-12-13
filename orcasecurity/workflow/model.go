@@ -114,7 +114,7 @@ type aiAgentModel struct {
 
 type integrationActionModel struct {
 	AwsSecurityHubTemplate        *action_templates.ExternalConfig           `tfsdk:"aws_security_hub_template"`
-	MooseTemplate                 *action_templates.ExternalConfig           `tfsdk:"moose_template"`
+	AwsSecurityLakeTemplate       *action_templates.ExternalConfig           `tfsdk:"aws_security_lake_template"`
 	AwsSnsTemplate                *action_templates.ExternalConfig           `tfsdk:"aws_sns_template"`
 	AwsSqsTemplate                *action_templates.ExternalConfig           `tfsdk:"aws_sqs_template"`
 	AzureDevopsTemplate           *action_templates.ExternalConfig           `tfsdk:"azure_devops_template"`

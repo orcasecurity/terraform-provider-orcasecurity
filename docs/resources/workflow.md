@@ -486,6 +486,7 @@ Optional:
 
 - `ai_agent_template` (Attributes) Run an AI agent on the alert. Set exactly one of `custom_agent_id` or `core_agent_id`. (see [below for nested schema](#nestedatt--steps--integration_action--ai_agent_template))
 - `aws_security_hub_template` (Attributes) AWS Security Hub template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--aws_security_hub_template))
+- `aws_security_lake_template` (Attributes) AWS Security Lake template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--aws_security_lake_template))
 - `aws_sns_template` (Attributes) AWS SNS template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--aws_sns_template))
 - `aws_sqs_template` (Attributes) AWS SQS template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--aws_sqs_template))
 - `azure_devops_template` (Attributes) Azure DevOps template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--azure_devops_template))
@@ -501,7 +502,6 @@ Optional:
 - `lambda_template` (Attributes) AWS Lambda template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--lambda_template))
 - `linear_template` (Attributes) Linear template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--linear_template))
 - `monday_template` (Attributes) Monday.com template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--monday_template))
-- `moose_template` (Attributes) Moose template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--moose_template))
 - `ms_teams_template` (Attributes) Microsoft Teams template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--ms_teams_template))
 - `opsgenie_template` (Attributes) Opsgenie template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--opsgenie_template))
 - `pager_duty_template` (Attributes) PagerDuty template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--pager_duty_template))
@@ -532,6 +532,14 @@ Optional:
 Required:
 
 - `external_config_id` (String) AWS Security Hub external service config UUID.
+
+
+<a id="nestedatt--steps--integration_action--aws_security_lake_template"></a>
+### Nested Schema for `steps.integration_action.aws_security_lake_template`
+
+Required:
+
+- `external_config_id` (String) AWS Security Lake external service config UUID.
 
 
 <a id="nestedatt--steps--integration_action--aws_sns_template"></a>
@@ -666,14 +674,6 @@ Required:
 Required:
 
 - `external_config_id` (String) Monday.com external service config UUID.
-
-
-<a id="nestedatt--steps--integration_action--moose_template"></a>
-### Nested Schema for `steps.integration_action.moose_template`
-
-Required:
-
-- `external_config_id` (String) Moose external service config UUID.
 
 
 <a id="nestedatt--steps--integration_action--ms_teams_template"></a>
