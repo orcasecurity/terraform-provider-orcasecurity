@@ -1,0 +1,190 @@
+---
+page_title: "Migrate automations to workflows"
+subcategory: ""
+description: |-
+  Move orcasecurity_automation_v2 resources to orcasecurity_workflow before automations are deprecated on 2027-03-31.
+---
+
+# Migrate automations to workflows
+
+Workflows replace automations in Orca. New automation rules can no longer be created in the Orca UI, and automations are deprecated for all customers on 2027-03-31. `orcasecurity_automation_v2` keeps working until then but is deprecated; use [`orcasecurity_workflow`](../resources/workflow) instead.
+
+A workflow is a graph of steps. An automation's trigger query and each of its actions become the workflow's `trigger` and a chain of steps that ends in an `end` step.
+
+## Migrate an existing automation
+
+1. In the Orca UI, use the migration option to convert the automation into a workflow. The automation is disabled, not deleted, and the new workflow carries its trigger, business units and actions. Note the ID of the new workflow.
+
+2. Import the workflow and let Terraform write its configuration. Put the import block in an empty directory that has no `orcasecurity_workflow` resource with that name:
+
+```terraform
+variable "workflow_id" {
+  type        = string
+  description = "ID of the workflow created by the migration in the Orca UI."
+}
+
+import {
+  to = orcasecurity_workflow.slack_critical
+  id = var.workflow_id
+}
+```
+
+   ```shell
+   terraform plan -var workflow_id=<workflow id> -generate-config-out=generated.tf
+   ```
+
+   Review `generated.tf` and move it into your configuration.
+
+3. Apply, and check that a following `terraform plan` shows no changes. The import block can be removed after the apply.
+
+   ```shell
+   terraform apply -var workflow_id=<workflow id>
+   terraform plan
+   ```
+
+4. Stop managing the old automation without deleting it. Remove its `orcasecurity_automation_v2` resource block from the configuration and add a `removed` block, so Terraform forgets the automation but leaves it (disabled) in Orca:
+
+```terraform
+removed {
+  from = orcasecurity_automation_v2.slack_critical
+
+  lifecycle {
+    destroy = false
+  }
+}
+```
+
+5. Run `terraform plan`. It must report no changes to the workflow and only the removal of the automation from state. Apply it, and a final `terraform plan` reports no changes.
+
+If you prefer to write the workflow yourself instead of converting in the Orca UI, create it with the configuration below and delete the automation when you are ready to switch over. Two enabled rules that match the same alerts both run.
+
+## How automation settings map to workflow settings
+
+| `orcasecurity_automation_v2` | `orcasecurity_workflow` |
+| --- | --- |
+| `filter.sonar_query` | `trigger.sonar_query` |
+| `name`, `description`, `status`, `end_time`, `priority`, `apply_on_existing` | the same attributes |
+| `business_units` (list, changing it replaces the automation) | `business_units` (set, changed in place) |
+| each action template, for example `slack_template` | one step with `integration_action = { slack_template = ... }`, same arguments |
+| `alert_dismissal_details`, `alert_score_*_details`, `snooze_template` | one step with `change_state_action = { ... }`, same arguments |
+| the actions of one automation, in the order they run | steps linked with `next`, ending in an `end` step |
+
+The side-by-side example below shows one automation and the equivalent workflow.
+
+Differences to keep in mind:
+
+- Only the integrations offered by the workflow builder in the Orca UI are available. `api_token_template` and `opus_template` have no workflow step, and `email_template` has no `asset_tag_keys` or `custom_tag_keys`. `azure_devops_template` has no `parent_issue`.
+- `datadog_template`, `sumo_logic_template` and `chronicle_template` may omit `external_config_id` in a workflow when the organization has a single configuration of that integration.
+- `email_template` can set an email template through `external_config_id` instead of, or together with, `email`.
+- A workflow can branch with a `condition` step and pause with a `wait` step, which automations cannot.
+- A workflow's `version` changes whenever its steps change.
+- `orcasecurity_automation_v2_priorities` is replaced by the [`orcasecurity_workflows`](../data-sources/workflows) data source, which lists workflows in evaluation order. `orcasecurity_automation_v2_priority_order` has no replacement; set `priority` on the workflows instead.
+
+### Automation
+
+```terraform
+resource "orcasecurity_automation_v2" "critical_alerts" {
+  name = "Critical alerts"
+
+  filter = {
+    sonar_query = jsonencode({
+      models = ["Alert"]
+      type   = "object_set"
+      with = {
+        type     = "operation"
+        operator = "and"
+        values = [
+          { key = "Status", type = "str", operator = "in", values = ["open"] },
+        ]
+      }
+    })
+  }
+
+  slack_template      = { external_config_id = var.slack_config_id }
+  jira_cloud_template = { external_config_id = var.jira_config_id, parent_issue = "SEC-1" }
+  datadog_template    = { external_config_id = var.datadog_config_id, type = "EVENT" }
+  email_template      = { email = ["secops@example.com"], multi_alerts = true }
+  snooze_template     = { days = 7, reason = "Reviewed" }
+}
+```
+
+### Workflow
+
+```terraform
+resource "orcasecurity_workflow" "critical_alerts" {
+  name = "Critical alerts (workflow)"
+
+  trigger = {
+    sonar_query = jsonencode({
+      models = ["Alert"]
+      type   = "object_set"
+      with = {
+        type     = "operation"
+        operator = "and"
+        values = [
+          { key = "Status", type = "str", operator = "in", values = ["open"] },
+        ]
+      }
+    })
+  }
+
+  start = "slack"
+  steps = [
+    {
+      id   = "slack"
+      next = "jira"
+      integration_action = {
+        slack_template = { external_config_id = var.slack_config_id }
+      }
+    },
+    {
+      id   = "jira"
+      next = "datadog"
+      integration_action = {
+        jira_cloud_template = { external_config_id = var.jira_config_id, parent_issue = "SEC-1" }
+      }
+    },
+    {
+      id   = "datadog"
+      next = "email"
+      integration_action = {
+        datadog_template = { external_config_id = var.datadog_config_id, type = "EVENT" }
+      }
+    },
+    {
+      id   = "email"
+      next = "snooze"
+      integration_action = {
+        email_template = { email = ["secops@example.com"], multi_alerts = true }
+      }
+    },
+    {
+      id   = "snooze"
+      next = "end"
+      change_state_action = {
+        snooze_template = { days = 7, reason = "Reviewed" }
+      }
+    },
+    {
+      id  = "end"
+      end = {}
+    },
+  ]
+}
+```
+
+The variables used by both examples:
+
+```terraform
+variable "slack_config_id" {
+  type = string
+}
+
+variable "jira_config_id" {
+  type = string
+}
+
+variable "datadog_config_id" {
+  type = string
+}
+```

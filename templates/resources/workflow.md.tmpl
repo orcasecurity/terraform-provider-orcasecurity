@@ -1,0 +1,52 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: ""
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+Workflows replace automations, which are deprecated in Orca on 2027-03-31. To move existing automations, follow the [migration guide](../guides/migrate_automation_to_workflow).
+
+## Example Usage
+
+A workflow with a single step:
+
+{{tffile "examples/resources/workflow/minimal/workflow.tf"}}
+
+A workflow that branches on a condition, then notifies, waits, or snoozes:
+
+{{tffile "examples/resources/workflow/branching/workflow.tf"}}
+
+A workflow that runs an AI agent:
+
+{{tffile "examples/resources/workflow/ai_agent/workflow.tf"}}
+
+## How steps fit together
+
+`start` names the first step. Every step sets exactly one step type (`integration_action`, `change_state_action`, `condition`, `wait` or `end`) and, except for `condition` and `end` steps, a `next` step. A workflow has exactly one `end` step, every step must be reachable from `start`, and the graph must not contain a cycle. Terraform checks this at plan time.
+
+Only the step types and integrations offered by the Orca workflow builder are available. A workflow that uses other step types cannot be read by this provider and has to be managed in the Orca UI.
+
+## Versions
+
+Every change to `start` or `steps` creates a new workflow `version`. Terraform sends the steps only when they changed, so changing the name, status, business units or trigger leaves `version` as it was.
+
+## Status, business units and priority
+
+`status` and `business_units` are adopted from Orca when they are not set in the configuration, so changes made in the Orca UI do not show up as differences. Set `business_units = []` to make a workflow global.
+
+`priority` is managed only when it is set. Priorities form one ordering across all workflows in the organization, and the server renumbers other workflows whenever one moves. Space out the values you set and reorder one workflow per apply, or use `-parallelism=1`. Setting `priority` requires a token with the global Rules Create permission.
+
+{{ .SchemaMarkdown | trimspace }}
+
+## Import
+
+Import a workflow by its ID:
+
+```shell
+terraform import orcasecurity_workflow.example <workflow id>
+```
