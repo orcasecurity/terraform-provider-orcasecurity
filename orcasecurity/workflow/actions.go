@@ -198,19 +198,19 @@ func emailSpec() integrationSpec {
 					ElementType: types.StringType,
 					Optional:    true,
 					Description: "Email addresses to send the alerts to.",
-					Validators:  []validator.List{nonEmptyOrOmitted{}},
+					Validators:  []validator.List{listvalidator.SizeAtLeast(1)},
 				},
 				"asset_tag_keys": schema.ListAttribute{
 					ElementType: types.StringType,
 					Optional:    true,
 					Description: "Asset tag keys whose values are used to derive the email recipients.",
-					Validators:  []validator.List{nonEmptyOrOmitted{}},
+					Validators:  []validator.List{listvalidator.SizeAtLeast(1)},
 				},
 				"custom_tag_keys": schema.ListAttribute{
 					ElementType: types.StringType,
 					Optional:    true,
 					Description: "Custom tag keys whose values are used to derive the email recipients.",
-					Validators:  []validator.List{nonEmptyOrOmitted{}},
+					Validators:  []validator.List{listvalidator.SizeAtLeast(1)},
 				},
 				"multi_alerts": schema.BoolAttribute{
 					Optional:    true,
@@ -225,21 +225,6 @@ func emailSpec() integrationSpec {
 		encode: encodeEmail,
 		decode: decodeEmail,
 	}
-}
-
-type nonEmptyOrOmitted struct{}
-
-func (nonEmptyOrOmitted) Description(context.Context) string {
-	return "must contain at least one element; omit the attribute instead of setting an empty list"
-}
-
-func (v nonEmptyOrOmitted) MarkdownDescription(ctx context.Context) string { return v.Description(ctx) }
-
-func (v nonEmptyOrOmitted) ValidateList(ctx context.Context, req validator.ListRequest, resp *validator.ListResponse) {
-	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() || len(req.ConfigValue.Elements()) > 0 {
-		return
-	}
-	resp.Diagnostics.AddAttributeError(req.Path, "Empty list", "An empty list is not allowed here; omit the attribute instead.")
 }
 
 type emailTarget struct{}

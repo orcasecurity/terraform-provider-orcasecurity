@@ -109,7 +109,7 @@ resource "orcasecurity_workflow" "t" {
 	} {
 		step := resource.TestStep{Config: emailConfig(template), PlanOnly: true}
 		if wantErr {
-			step.ExpectError = regexp.MustCompile("Missing email target|Empty list")
+			step.ExpectError = regexp.MustCompile("(?si)Missing email target|at least 1")
 		} else {
 			step.ExpectNonEmptyPlan = true
 		}
@@ -246,7 +246,20 @@ resource "orcasecurity_workflow" "t" {
 func checkNoWrites(stub *testutils.WorkflowStub) func(*terraform.State) error {
 	return func(*terraform.State) error {
 		if got := len(stub.Writes("PATCH")) + len(stub.Writes("PUT")); got != 0 {
-			return fmt.Errorf("applying after import sent %d write(s)", got)
+			return fmt.Errorf("an unchanged configuration sent %d write(s)", got)
+		}
+		return nil
+	}
+}
+
+func checkLastWriteHasNoDefinition(stub *testutils.WorkflowStub) func(*terraform.State) error {
+	return func(*terraform.State) error {
+		writes := append(stub.Writes("PATCH"), stub.Writes("PUT")...)
+		if len(writes) != 1 {
+			return fmt.Errorf("expected exactly one PATCH/PUT, got %d", len(writes))
+		}
+		if _, ok := writes[0].Body["definition"]; ok {
+			return fmt.Errorf("a name-only change sent a definition: %v", writes[0].Body)
 		}
 		return nil
 	}
@@ -269,114 +282,131 @@ resource "orcasecurity_workflow" "t" {
 `, query, attr)
 			resource.Test(t, resource.TestCase{
 				ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
-				Steps:                    []resource.TestStep{{Config: config, PlanOnly: true, ExpectError: regexp.MustCompile("(?si)omit")}},
+				Steps:                    []resource.TestStep{{Config: config, PlanOnly: true, ExpectError: regexp.MustCompile("(?si)at least 1")}},
 			})
 		})
 	}
 }
 
-func TestWorkflowImportedRemediationStepsPlanNoChanges(t *testing.T) {
-	remediationStep := func(data map[string]any) []any {
-		return []any{
-			map[string]any{"id": "fix", "next": "end", "action": map[string]any{
-				"type": "integration_action", "action_type": 20,
-				"params": map[string]any{"data": data, "external_config_id": nil},
-			}},
-			map[string]any{"id": "end", "action": map[string]any{"type": "end"}},
-		}
-	}
-	cases := map[string]struct {
-		data map[string]any
-		step string
-	}{
-		"single": {
-			map[string]any{"remediation_action": "AWS-S3-004", "remediation_actions": []any{}},
-			`remediation_action = "AWS-S3-004"`,
-		},
-		"per alert type": {
-			map[string]any{"remediation_actions": []any{map[string]any{"alert_type": "S3 Bucket Should Enforce HTTPS", "action": "AWS-S3-006"}}},
-			`remediation_actions = [{ alert_type = "S3 Bucket Should Enforce HTTPS", action = "AWS-S3-006" }]`,
-		},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			stub := testutils.StartWorkflowStub(t)
-			stub.Create("tf-imported-remediation", remediationStep(c.data), "fix")
-			config := orcasecurity.TestProviderConfig + fmt.Sprintf(`
+type uiShape struct {
+	actionType int
+	data       map[string]any
+	ext        any
+	template   string
+}
+
+var uiShapes = map[string]uiShape{
+	"email tags only with empty email": {
+		api_client.AutomationEmailID,
+		map[string]any{"email": []any{}, "asset_tag_keys": []any{"env"}, "custom_tag_keys": []any{}, "multi_alerts": false},
+		nil,
+		`email_template = { asset_tag_keys = ["env"], multi_alerts = false }`,
+	},
+	"email empty with external config": {
+		api_client.AutomationEmailID,
+		map[string]any{"email": []any{}, "multi_alerts": false},
+		"00000000-0000-4000-8000-0000000000aa",
+		`email_template = { external_config_id = "00000000-0000-4000-8000-0000000000aa", multi_alerts = false }`,
+	},
+	"email address list with repeats and mixed case": {
+		api_client.AutomationEmailID,
+		map[string]any{"email": []any{"b@example.com", "A@example.com", "b@example.com"}, "asset_tag_keys": []any{}, "multi_alerts": true},
+		nil,
+		`email_template = { email = ["b@example.com", "A@example.com", "b@example.com"], multi_alerts = true }`,
+	},
+	"remediation single": {
+		20,
+		map[string]any{"remediation_action": "AWS-S3-004", "remediation_actions": []any{}},
+		nil,
+		`remediation_template = { remediation_action = "AWS-S3-004" }`,
+	},
+	"remediation per alert type": {
+		20,
+		map[string]any{"remediation_actions": []any{map[string]any{"alert_type": "S3 Bucket Should Enforce HTTPS", "action": "AWS-S3-006"}}},
+		nil,
+		`remediation_template = { remediation_actions = [{ alert_type = "S3 Bucket Should Enforce HTTPS", action = "AWS-S3-006" }] }`,
+	},
+}
+
+const importedName = "tf-imported-ui"
+
+func (c uiShape) createInStub(stub *testutils.WorkflowStub) {
+	stub.Create(importedName, []any{
+		map[string]any{"id": "step", "next": "end", "action": map[string]any{
+			"type": "integration_action", "action_type": c.actionType,
+			"params": map[string]any{"data": c.data, "external_config_id": c.ext},
+		}},
+		map[string]any{"id": "end", "action": map[string]any{"type": "end"}},
+	}, "step")
+}
+
+func (c uiShape) config(name string) string {
+	return orcasecurity.TestProviderConfig + fmt.Sprintf(`
 resource "orcasecurity_workflow" "t" {
-  name    = "tf-imported-remediation"
-  start   = "fix"
+  name    = %q
+  start   = "step"
   trigger = { sonar_query = %s }
   steps = [
-    { id = "fix", next = "end", integration_action = { remediation_template = { %s } } },
+    { id = "step", next = "end", integration_action = { %s } },
     { id = "end", end = {} },
   ]
 }
-`, query, c.step)
+`, name, query, c.template)
+}
+
+const importedID = "00000000-0000-4000-8000-000000000001"
+
+func TestWorkflowImportedUIShapesPlanNoChangesAndSendNoDefinition(t *testing.T) {
+	for name, c := range uiShapes {
+		t.Run(name, func(t *testing.T) {
+			stub := testutils.StartWorkflowStub(t)
+			c.createInStub(stub)
+			config := c.config(importedName)
+			var version string
 			resource.Test(t, resource.TestCase{
 				ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
 				TerraformVersionChecks:   []tfversion.TerraformVersionCheck{tfversion.SkipBelow(tfversion.Version1_7_0)},
 				Steps: []resource.TestStep{
-					{Config: config, ResourceName: address, ImportState: true, ImportStateId: "00000000-0000-4000-8000-000000000001", ImportStatePersist: true},
+					{Config: config, ResourceName: address, ImportState: true, ImportStateId: importedID, ImportStatePersist: true},
 					{Config: config, PlanOnly: true},
-					{Config: config, Check: checkNoWrites(stub)},
+					{Config: config, Check: resource.ComposeAggregateTestCheckFunc(checkNoWrites(stub), func(s *terraform.State) error {
+						version = s.RootModule().Resources[address].Primary.Attributes["version"]
+						return nil
+					})},
+					{
+						Config: c.config(importedName + "-renamed"),
+						Check: resource.ComposeAggregateTestCheckFunc(
+							resource.TestCheckResourceAttr(address, "name", importedName+"-renamed"),
+							checkLastWriteHasNoDefinition(stub),
+							func(s *terraform.State) error {
+								if got := s.RootModule().Resources[address].Primary.Attributes["version"]; got != version {
+									return fmt.Errorf("version changed from %s to %s", version, got)
+								}
+								return nil
+							},
+						),
+					},
 				},
 			})
 		})
 	}
 }
 
-func TestWorkflowImportedEmailStepsPlanNoChangesAndSendNoDefinition(t *testing.T) {
-	cases := map[string]struct {
-		data     map[string]any
-		template string
-		ext      any
-	}{
-		"tags only with empty email": {
-			map[string]any{"email": []any{}, "asset_tag_keys": []any{"env"}, "custom_tag_keys": []any{}, "multi_alerts": false},
-			`{ asset_tag_keys = ["env"], multi_alerts = false }`,
-			nil,
-		},
-		"empty email with external config": {
-			map[string]any{"email": []any{}, "multi_alerts": false},
-			`{ external_config_id = "00000000-0000-4000-8000-0000000000aa", multi_alerts = false }`,
-			"00000000-0000-4000-8000-0000000000aa",
-		},
-		"address list with repeats and mixed case": {
-			map[string]any{"email": []any{"b@example.com", "A@example.com", "b@example.com"}, "asset_tag_keys": []any{}, "multi_alerts": true},
-			`{ email = ["b@example.com", "A@example.com", "b@example.com"], multi_alerts = true }`,
-			nil,
-		},
-	}
-	for name, c := range cases {
+func TestWorkflowImportWithGeneratedConfigPlansNoChanges(t *testing.T) {
+	for name, c := range uiShapes {
 		t.Run(name, func(t *testing.T) {
-			stub := testutils.StartWorkflowStub(t)
-			stub.Create("tf-imported-email", []any{
-				map[string]any{"id": "mail", "next": "end", "action": map[string]any{
-					"type": "integration_action", "action_type": api_client.AutomationEmailID,
-					"params": map[string]any{"data": c.data, "external_config_id": c.ext},
+			c.createInStub(testutils.StartWorkflowStub(t))
+			resource.Test(t, resource.TestCase{
+				ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+				TerraformVersionChecks:   []tfversion.TerraformVersionCheck{tfversion.SkipBelow(tfversion.Version1_7_0)},
+				Steps: []resource.TestStep{{
+					Config:          orcasecurity.TestProviderConfig,
+					ResourceName:    address,
+					ImportState:     true,
+					ImportStateKind: resource.ImportBlockWithID,
+					ImportStateId:   importedID,
+					GenerateConfig:  true,
 				}},
-				map[string]any{"id": "end", "action": map[string]any{"type": "end"}},
-			}, "mail")
-			config := orcasecurity.TestProviderConfig + fmt.Sprintf(`
-resource "orcasecurity_workflow" "t" {
-  name    = "tf-imported-email"
-  start   = "mail"
-  trigger = { sonar_query = %s }
-  steps = [
-    { id = "mail", next = "end", integration_action = { email_template = %s } },
-    { id = "end", end = {} },
-  ]
-}
-`, query, c.template)
-			resource.Test(t, resource.TestCase{
-				ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
-				TerraformVersionChecks:   []tfversion.TerraformVersionCheck{tfversion.SkipBelow(tfversion.Version1_7_0)},
-				Steps: []resource.TestStep{
-					{Config: config, ResourceName: address, ImportState: true, ImportStateId: "00000000-0000-4000-8000-000000000001", ImportStatePersist: true},
-					{Config: config, PlanOnly: true},
-					{Config: config, Check: checkNoWrites(stub)},
-				},
 			})
 		})
 	}

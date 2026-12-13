@@ -9,7 +9,6 @@ import (
 	"terraform-provider-orcasecurity/orcasecurity/internal/testutils"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
-	"github.com/hashicorp/terraform-plugin-testing/terraform"
 )
 
 func branchingConfig(steps string) string {
@@ -69,12 +68,7 @@ func TestWorkflowBranchingStepsApplyWithoutDrift(t *testing.T) {
 			},
 			{Config: config, PlanOnly: true},
 			{Config: config, ResourceName: address, ImportState: true, ImportStateVerify: true, ImportStateVerifyIgnore: []string{"apply_on_existing", "priority"}},
-			{Config: config, Check: func(*terraform.State) error {
-				if got := len(stub.Writes("PATCH")); got != 0 {
-					return fmt.Errorf("an unchanged configuration sent %d update request(s)", got)
-				}
-				return nil
-			}},
+			{Config: config, Check: checkNoWrites(stub)},
 		},
 	})
 }

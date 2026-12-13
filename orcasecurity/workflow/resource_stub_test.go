@@ -151,12 +151,7 @@ func TestWorkflowKeepsDescriptionAndEndTimeSetInTheUI(t *testing.T) {
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(address, "description", "set in ui"),
 					resource.TestCheckResourceAttr(address, "end_time", uiEndTime),
-					func(*terraform.State) error {
-						if got := len(stub.Writes("PATCH")); got != 0 {
-							return fmt.Errorf("an unchanged configuration sent %d PATCH request(s)", got)
-						}
-						return nil
-					},
+					checkNoWrites(stub),
 				),
 			},
 			{
