@@ -187,6 +187,10 @@ func (s *WorkflowStub) item(w http.ResponseWriter, r *http.Request, id string, b
 			reply(w, http.StatusBadRequest, map[string]any{"name": []string{"Workflow with this name already exists."}})
 			return
 		}
+		if bus, ok := body["business_units"].([]any); ok && fmt.Sprint(bus) != fmt.Sprint(wf["business_units"]) {
+			reply(w, http.StatusBadRequest, map[string]any{"errors": map[string]any{"business_units": []string{"You can't change business units"}}})
+			return
+		}
 		s.apply(wf, body)
 		reply(w, http.StatusOK, map[string]any{"status": "success", "data": wf})
 	case http.MethodDelete:

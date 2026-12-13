@@ -120,8 +120,8 @@ func (r *workflowResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				Optional:      true,
 				Computed:      true,
 				ElementType:   types.StringType,
-				Description:   "IDs of the business units the workflow applies to. An empty set makes the workflow global. Changes made in the Orca UI are adopted when omitted.",
-				PlanModifiers: []planmodifier.Set{setplanmodifier.UseStateForUnknown()},
+				Description:   "IDs of the business units the workflow applies to. An empty set makes the workflow global. The business units of a workflow cannot be changed in place: changing this value replaces the workflow. Omit it to keep the current ones.",
+				PlanModifiers: []planmodifier.Set{setplanmodifier.UseStateForUnknown(), setplanmodifier.RequiresReplace()},
 			},
 			"end_time": schema.StringAttribute{
 				Optional:      true,

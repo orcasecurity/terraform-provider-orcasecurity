@@ -307,3 +307,33 @@ resource "orcasecurity_workflow" "t" {
 		})
 	}
 }
+
+func TestWorkflowBusinessUnitChangeReplacesTheWorkflow(t *testing.T) {
+	testutils.StartWorkflowStub(t)
+	scoped := func(units string) string {
+		return workflowConfig{extra: "business_units = " + units}.hcl()
+	}
+	var firstID string
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: scoped(`["bu-1"]`),
+				Check: func(s *terraform.State) error {
+					firstID = s.RootModule().Resources[address].Primary.ID
+					return nil
+				},
+			},
+			{
+				Config: scoped(`["bu-2"]`),
+				Check: func(s *terraform.State) error {
+					if s.RootModule().Resources[address].Primary.ID == firstID {
+						return fmt.Errorf("changing business_units must replace the workflow (the API cannot change them)")
+					}
+					return nil
+				},
+			},
+			{Config: scoped(`[]`), Check: resource.TestCheckResourceAttr(address, "business_units.#", "0")},
+		},
+	})
+}

@@ -31,7 +31,7 @@ output "workflow_version" {
 
 ### Read-Only
 
-- `business_units` (Set of String) IDs of the business units the workflow applies to. An empty set makes the workflow global. Changes made in the Orca UI are adopted when omitted.
+- `business_units` (Set of String) IDs of the business units the workflow applies to. An empty set makes the workflow global. The business units of a workflow cannot be changed in place: changing this value replaces the workflow. Omit it to keep the current ones.
 - `description` (String) Workflow description. Changes made in the Orca UI are adopted when omitted; set to an empty string to clear it.
 - `end_time` (String) End time for the workflow (ISO 8601 format). The workflow stops triggering new runs after this time. Changes made in the Orca UI are adopted when omitted; set to an empty string to clear it.
 - `organization_id` (String) ID of the organization that owns the workflow.

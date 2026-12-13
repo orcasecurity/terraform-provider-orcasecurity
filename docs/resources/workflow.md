@@ -179,7 +179,7 @@ Every change to `start` or `steps` creates a new workflow `version`. Terraform s
 
 ## Status, business units and priority
 
-`status` and `business_units` are adopted from Orca when they are not set in the configuration, so changes made in the Orca UI do not show up as differences. Set `business_units = []` to make a workflow global.
+`status` is adopted from Orca when it is not set in the configuration, so changes made in the Orca UI do not show up as differences. The business units of a workflow cannot be changed in place: changing `business_units` (including setting it to `[]` to make the workflow global) replaces the workflow. Omit `business_units` to keep the current ones.
 
 `priority` is managed only when it is set. Priorities form one ordering across all workflows in the organization, and the server renumbers other workflows whenever one moves. Space out the values you set and reorder one workflow per apply, or use `-parallelism=1`. Setting `priority` requires a token with the global Rules Create permission.
 
@@ -196,7 +196,7 @@ Every change to `start` or `steps` creates a new workflow `version`. Terraform s
 ### Optional
 
 - `apply_on_existing` (Boolean) When true, the write that carries it also applies the workflow to existing alerts matching the trigger. Sent with the create or update request only; it is not stored or read back.
-- `business_units` (Set of String) IDs of the business units the workflow applies to. An empty set makes the workflow global. Changes made in the Orca UI are adopted when omitted.
+- `business_units` (Set of String) IDs of the business units the workflow applies to. An empty set makes the workflow global. The business units of a workflow cannot be changed in place: changing this value replaces the workflow. Omit it to keep the current ones.
 - `description` (String) Workflow description. Changes made in the Orca UI are adopted when omitted; set to an empty string to clear it.
 - `end_time` (String) End time for the workflow (ISO 8601 format). The workflow stops triggering new runs after this time. Changes made in the Orca UI are adopted when omitted; set to an empty string to clear it.
 - `priority` (Number) Evaluation-order priority (1 = evaluated first). Priorities form a single global ordering across all workflows in the organization; the server renumbers other workflows whenever one moves. Omit to leave ordering unmanaged by Terraform. Setting it requires a token with the global Rules Create (admin) permission. A value above the organization's current highest priority is clamped by the server: on create Terraform warns, on update the apply fails and reports the actual placement.

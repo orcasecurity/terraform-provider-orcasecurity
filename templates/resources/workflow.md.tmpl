@@ -37,7 +37,7 @@ Every change to `start` or `steps` creates a new workflow `version`. Terraform s
 
 ## Status, business units and priority
 
-`status` and `business_units` are adopted from Orca when they are not set in the configuration, so changes made in the Orca UI do not show up as differences. Set `business_units = []` to make a workflow global.
+`status` is adopted from Orca when it is not set in the configuration, so changes made in the Orca UI do not show up as differences. The business units of a workflow cannot be changed in place: changing `business_units` (including setting it to `[]` to make the workflow global) replaces the workflow. Omit `business_units` to keep the current ones.
 
 `priority` is managed only when it is set. Priorities form one ordering across all workflows in the organization, and the server renumbers other workflows whenever one moves. Space out the values you set and reorder one workflow per apply, or use `-parallelism=1`. Setting `priority` requires a token with the global Rules Create permission.
 
