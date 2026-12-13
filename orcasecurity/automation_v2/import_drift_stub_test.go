@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"terraform-provider-orcasecurity/orcasecurity"
 	"terraform-provider-orcasecurity/orcasecurity/api_client"
@@ -262,4 +263,87 @@ func TestAutomationV2Templates_ImportedStateHasNoDiff(t *testing.T) {
 			})
 		})
 	}
+}
+
+func driftCaseByName(t *testing.T, name string) driftCase {
+	t.Helper()
+	for _, c := range driftCases() {
+		if c.name == name {
+			return c
+		}
+	}
+	t.Fatalf("no drift case %q", name)
+	return driftCase{}
+}
+
+func TestAutomationV2_PriorityOnlyChangeAfterImportUsesPriorityEndpointOnly(t *testing.T) {
+	c := driftCaseByName(t, "top/end_time_server_offset")
+	c.doc["priority"] = 1
+	stub := startAutomationStub(t)
+	stub.seed(c.seedDoc())
+	withPriority := strings.Replace(c.config(), `  end_time =`, "  priority = 2\n  end_time =", 1)
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: c.config(), ResourceName: stubAddr, ImportState: true, ImportStatePersist: true, ImportStateId: "auto-1"},
+			{
+				Config: withPriority,
+				Check: func(*terraform.State) error {
+					for _, call := range stub.callLog() {
+						if strings.HasPrefix(call, "PUT /api/automations/auto-1") && call != "PUT /api/automations/auto-1/priority" || strings.HasPrefix(call, "PATCH") {
+							t.Errorf("unexpected write %s", call)
+						}
+					}
+					if len(stub.writeBodies()) != 0 {
+						t.Errorf("automation body must not be written, got %v", stub.writeBodies())
+					}
+					return nil
+				},
+			},
+			{Config: withPriority, PlanOnly: true},
+		},
+	})
+}
+
+func TestAutomationV2_RemovingReasonClearsIt(t *testing.T) {
+	stub := startAutomationStub(t)
+	set := automationConfig("", "  alert_dismissal_details = {\n    reason = \"r\"\n    justification = \"j\"\n  }")
+	cleared := automationConfig("", "  alert_dismissal_details = {\n    justification = \"j\"\n  }")
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: set},
+			{
+				Config: cleared,
+				Check: func(*terraform.State) error {
+					actions, _ := stub.lastWrite()["actions"].([]any)
+					data, _ := actions[0].(map[string]any)["data"].(map[string]any)
+					if _, sent := data["reason"]; sent || data["justification"] != "j" {
+						t.Errorf("update data = %v, want reason cleared and justification kept", data)
+					}
+					return nil
+				},
+			},
+			{Config: cleared, PlanOnly: true},
+		},
+	})
+}
+
+func TestAutomationV2_EndTimeChangeRewrittenByServerConverges(t *testing.T) {
+	stub := startAutomationStub(t)
+	stub.endTimeOffset = time.FixedZone("", 3*3600)
+	cfg := func(endTime string) string {
+		return automationConfig(fmt.Sprintf("  end_time = %q", endTime), "  alert_dismissal_details = { reason = \"stub\" }")
+	}
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: cfg("2099-01-01T00:00:00Z")},
+			{Config: cfg("2099-02-01T00:00:00Z")},
+			{Config: cfg("2099-02-01T00:00:00Z"), PlanOnly: true},
+		},
+	})
 }

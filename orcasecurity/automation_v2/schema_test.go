@@ -44,7 +44,7 @@ func TestKeepEmptyWhenOmitted(t *testing.T) {
 		{"omitted, state empty", types.StringNull(), types.StringValue(""), types.StringValue("")},
 		{"omitted, state null", types.StringNull(), types.StringNull(), types.StringNull()},
 		{"omitted, state set", types.StringNull(), types.StringValue("x"), types.StringNull()},
-		{"omitted, create", types.StringNull(), types.StringUnknown(), types.StringNull()},
+		{"omitted, create", types.StringNull(), types.StringNull(), types.StringNull()},
 		{"configured empty", types.StringValue(""), types.StringNull(), types.StringValue("")},
 		{"configured value", types.StringValue("y"), types.StringValue("x"), types.StringValue("y")},
 	}

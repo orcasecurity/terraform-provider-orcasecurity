@@ -1201,6 +1201,8 @@ func (r *automationV2Resource) Update(ctx context.Context, req resource.UpdateRe
 	var plan automationV2ResourceModel
 	diags := req.Plan.Get(ctx, &plan)
 	resp.Diagnostics.Append(diags...)
+	var configDescription types.String
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("description"), &configDescription)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -1257,7 +1259,7 @@ func (r *automationV2Resource) Update(ctx context.Context, req resource.UpdateRe
 	updateReq := api_client.AutomationV2{
 		Name:          plan.Name.ValueString(),
 		BusinessUnits: businessUnits,
-		Description:   descriptionForRequest(plan.Description),
+		Description:   descriptionForRequest(configDescription),
 		Status:        status,
 		Filter:        filter,
 		Actions:       actions,

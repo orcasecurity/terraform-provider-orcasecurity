@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"terraform-provider-orcasecurity/orcasecurity"
 	"terraform-provider-orcasecurity/orcasecurity/internal/testutils"
@@ -23,6 +24,9 @@ type automationStub struct {
 	exists bool
 	doc    map[string]any
 	writes []map[string]any
+	calls  []string
+
+	endTimeOffset *time.Location
 }
 
 func defaultStubDoc(name string) map[string]any {
@@ -50,6 +54,17 @@ func (s *automationStub) writeBodies() []map[string]any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]map[string]any(nil), s.writes...)
+}
+
+func (s *automationStub) lastWrite() map[string]any {
+	w := s.writeBodies()
+	return w[len(w)-1]
+}
+
+func (s *automationStub) callLog() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.calls...)
 }
 
 func (s *automationStub) instance() map[string]any {
@@ -83,6 +98,11 @@ func (s *automationStub) store(body map[string]any) {
 	if d, ok := body["description"].(string); ok {
 		doc["description"] = d
 	}
+	if et, ok := body["end_time"].(string); ok && s.endTimeOffset != nil {
+		if parsed, err := time.Parse(time.RFC3339, et); err == nil {
+			doc["end_time"] = parsed.In(s.endTimeOffset).Format(time.RFC3339)
+		}
+	}
 	s.doc = doc
 }
 
@@ -90,6 +110,7 @@ func (s *automationStub) handle(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.calls = append(s.calls, r.Method+" "+r.URL.Path)
 	envelope := func() {
 		_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": s.instance()})
 	}
@@ -104,6 +125,14 @@ func (s *automationStub) handle(w http.ResponseWriter, r *http.Request) {
 		s.writes = append(s.writes, body)
 		s.exists = true
 		s.store(body)
+		envelope()
+	case r.Method == http.MethodPut && r.URL.Path == "/api/automations/auto-1/priority":
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		s.doc["priority"] = body["priority"]
 		envelope()
 	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.URL.Path == "/api/automations/auto-1" && s.exists:
 		envelope()
@@ -222,10 +251,8 @@ func TestAutomationV2Description_UIValueKeptWhenOmitted(t *testing.T) {
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(stubAddr, "description", "set in UI"),
 					func(*terraform.State) error {
-						w := stub.writeBodies()
-						last := w[len(w)-1]
-						if last["description"] != "set in UI" {
-							t.Errorf("update must carry the UI description, got %v", last["description"])
+						if d, sent := stub.lastWrite()["description"]; sent {
+							t.Errorf("update must not send an omitted description, got %v", d)
 						}
 						return nil
 					},
