@@ -9,6 +9,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+	"github.com/hashicorp/terraform-plugin-testing/tfversion"
 )
 
 func TestWorkflowImportedWithEmptyStringsPlansNoUpdate(t *testing.T) {
@@ -17,6 +18,7 @@ func TestWorkflowImportedWithEmptyStringsPlansNoUpdate(t *testing.T) {
   end_time    = ""`}.hcl()
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		TerraformVersionChecks:   []tfversion.TerraformVersionCheck{tfversion.SkipBelow(tfversion.Version1_7_0)},
 		Steps: []resource.TestStep{
 			{Config: config},
 			{Config: orcasecurity.TestProviderConfig + `
