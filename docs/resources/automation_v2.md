@@ -529,7 +529,7 @@ resource "orcasecurity_automation_v2" "analytics_integration" {
 - `coralogix_template` (Attributes) Coralogix template to use for the automation. (see [below for nested schema](#nestedatt--coralogix_template))
 - `cribl_template` (Attributes) Cribl template to use for the automation. (see [below for nested schema](#nestedatt--cribl_template))
 - `datadog_template` (Attributes) Datadog template to use for the automation. (see [below for nested schema](#nestedatt--datadog_template))
-- `description` (String) Automation description.
+- `description` (String) Automation description. When omitted, the value held by the server is kept (for example one set in the Orca UI); set it to an empty string to clear it.
 - `email_template` (Attributes) Email settings. Provide at least one recipient mode: `email`, `asset_tag_keys`, or `custom_tag_keys`. (see [below for nested schema](#nestedatt--email_template))
 - `end_time` (String) End time for the automation (ISO 8601 format). If specified, the automation will automatically disable after this time.
 - `gcp_pub_sub_template` (Attributes) GCP Pub/Sub template to use for the automation. (see [below for nested schema](#nestedatt--gcp_pub_sub_template))
