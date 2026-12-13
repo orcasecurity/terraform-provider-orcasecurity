@@ -52,7 +52,6 @@ type Spec struct {
 	ActionType int32
 }
 
-// ExternalConfigSpecs lists the integrations whose template is only an external service config.
 var ExternalConfigSpecs = []Spec{
 	{"aws_security_hub_template", "AWS Security Hub", api_client.AutomationAWSSecurityHubID},
 	{"aws_security_lake_template", "AWS Security Lake", api_client.AutomationAwsSecurityLakeID},
@@ -193,7 +192,6 @@ func SnoozeSchema() schema.SingleNestedAttribute {
 	}
 }
 
-// AutomationDeprecationMessage is the deprecation notice shared by every automation_v2 resource and data source.
 const AutomationDeprecationMessage = "Automations are deprecated in Orca on 2027-03-31 and replaced by workflows. " +
 	"Use orcasecurity_workflow instead; see the migration guide at " +
 	"https://registry.terraform.io/providers/orcasecurity/orcasecurity/latest/docs/guides/migrate_automation_to_workflow."

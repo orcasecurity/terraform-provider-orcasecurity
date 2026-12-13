@@ -26,7 +26,6 @@ func clampErrorDetail(requested, actual int64) string {
 		requested, actual)
 }
 
-// Untracked priority stays null so external reordering is not drift for configurations that never set it.
 func refreshPriority(state *workflowModel, instance *api_client.Workflow) {
 	if state.Priority.IsNull() {
 		return
@@ -34,8 +33,7 @@ func refreshPriority(state *workflowModel, instance *api_client.Workflow) {
 	state.Priority = types.Int64PointerValue(instance.Priority)
 }
 
-// Failures are warnings: a Create error would taint the freshly created workflow. State keeps the planned
-// value so the next refresh surfaces the real one and the next apply retries.
+// Failures are warnings: a Create error would taint the freshly created workflow.
 func (r *workflowResource) applyPlanPriorityOnCreate(plan *workflowModel, instance *api_client.Workflow) diag.Diagnostics {
 	var diags diag.Diagnostics
 	if plan.Priority.IsNull() || plan.Priority.IsUnknown() {
@@ -53,7 +51,6 @@ func (r *workflowResource) applyPlanPriorityOnCreate(plan *workflowModel, instan
 	return diags
 }
 
-// Mutates plan.Priority to what the server holds; the caller commits state once.
 func (r *workflowResource) resolvePlanPriorityOnUpdate(plan *workflowModel, instance *api_client.Workflow) diag.Diagnostics {
 	var diags diag.Diagnostics
 	if plan.Priority.IsNull() || plan.Priority.IsUnknown() {

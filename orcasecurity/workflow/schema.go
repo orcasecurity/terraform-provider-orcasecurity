@@ -94,8 +94,9 @@ func (r *workflowResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"version": schema.Int64Attribute{
-				Computed:    true,
-				Description: "Version of the workflow definition. Every change to `start` or `steps` creates a new version; other changes keep it.",
+				Computed:      true,
+				Description:   "Version of the workflow definition. Every change to `start` or `steps` creates a new version; other changes keep it.",
+				PlanModifiers: []planmodifier.Int64{versionUnlessDefinitionChanges{}},
 			},
 			"name": schema.StringAttribute{
 				Required:    true,
@@ -103,8 +104,10 @@ func (r *workflowResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				Validators:  []validator.String{stringvalidator.LengthBetween(1, 1024)},
 			},
 			"description": schema.StringAttribute{
-				Optional:    true,
-				Description: "Workflow description.",
+				Optional:      true,
+				Computed:      true,
+				Description:   "Workflow description. Changes made in the Orca UI are adopted when omitted; set to an empty string to clear it.",
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"status": schema.StringAttribute{
 				Optional:      true,
@@ -121,8 +124,10 @@ func (r *workflowResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				PlanModifiers: []planmodifier.Set{setplanmodifier.UseStateForUnknown()},
 			},
 			"end_time": schema.StringAttribute{
-				Optional:    true,
-				Description: "End time for the workflow (ISO 8601 format). The workflow stops triggering new runs after this time.",
+				Optional:      true,
+				Computed:      true,
+				Description:   "End time for the workflow (ISO 8601 format). The workflow stops triggering new runs after this time. Changes made in the Orca UI are adopted when omitted; set to an empty string to clear it.",
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"priority": schema.Int64Attribute{
 				Description: "Evaluation-order priority (1 = evaluated first). Priorities form a single global " +

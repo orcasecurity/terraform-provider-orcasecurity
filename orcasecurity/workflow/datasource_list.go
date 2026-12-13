@@ -107,7 +107,7 @@ func (d *workflowsDataSource) Read(ctx context.Context, req datasource.ReadReque
 	config.Workflows = make([]workflowSummaryModel, 0, len(all))
 	for _, w := range all {
 		config.Workflows = append(config.Workflows, workflowSummaryModel{
-			ID: types.StringValue(w.ID), Name: types.StringValue(w.Name), Description: types.StringValue(w.Description),
+			ID: types.StringValue(w.ID), Name: types.StringValue(w.Name), Description: types.StringValue(w.DescriptionText()),
 			Status: types.StringValue(normalizeStatus(w.Status)), Priority: types.Int64PointerValue(w.Priority),
 			BusinessUnits: businessUnitSet(w.BusinessUnits), IsGlobal: types.BoolValue(w.IsGlobal), Version: types.Int64PointerValue(w.Version),
 			CreatedAt: tfconv.StringOrNull(w.CreatedAt), UpdatedAt: tfconv.StringOrNull(w.UpdatedAt),

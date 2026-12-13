@@ -189,3 +189,30 @@ func TestListWorkflowIDsByNameMatchesExactTrimmedName(t *testing.T) {
 		t.Fatalf("unexpected result: %v, %v", got, err)
 	}
 }
+
+func TestWorkflowBodyDescriptionAndEndTime(t *testing.T) {
+	empty, when := "", "2031-01-01T00:00:00Z"
+	cases := map[string]struct {
+		workflow    Workflow
+		description string
+		endTime     string
+	}{
+		"unset fields are omitted":  {Workflow{Name: "wf"}, "", ""},
+		"empty description is sent": {Workflow{Name: "wf", Description: &empty}, `""`, ""},
+		"end time is sent":          {Workflow{Name: "wf", EndTime: &when}, "", `"2031-01-01T00:00:00Z"`},
+		"clearing sends null":       {Workflow{Name: "wf", ClearEndTime: true}, "", "null"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			raw, err := json.Marshal(tc.workflow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var payload map[string]json.RawMessage
+			_ = json.Unmarshal(raw, &payload)
+			if string(payload["description"]) != tc.description || string(payload["end_time"]) != tc.endTime {
+				t.Errorf("description=%s end_time=%s in %s", payload["description"], payload["end_time"], raw)
+			}
+		})
+	}
+}

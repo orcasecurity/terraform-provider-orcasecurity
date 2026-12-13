@@ -13,10 +13,11 @@ const workflowsPath = "/api/workflows"
 type Workflow struct {
 	ID             string              `json:"id,omitempty"`
 	Name           string              `json:"name"`
-	Description    string              `json:"description"`
+	Description    *string             `json:"description,omitempty"`
 	Status         string              `json:"status,omitempty"`
 	BusinessUnits  []string            `json:"business_units"`
-	EndTime        *string             `json:"end_time"`
+	EndTime        *string             `json:"end_time,omitempty"`
+	ClearEndTime   bool                `json:"-"`
 	Trigger        WorkflowTrigger     `json:"trigger"`
 	Definition     *WorkflowDefinition `json:"definition,omitempty"`
 	OrganizationID string              `json:"organization,omitempty"`
@@ -27,6 +28,32 @@ type Workflow struct {
 	UpdatedAt      string              `json:"updated_at,omitempty"`
 	CreatorName    string              `json:"creator_name,omitempty"`
 	CreatorType    string              `json:"creator_type,omitempty"`
+}
+
+func (w Workflow) DescriptionText() string {
+	if w.Description == nil {
+		return ""
+	}
+	return *w.Description
+}
+
+func (w Workflow) MarshalJSON() ([]byte, error) {
+	type plain Workflow
+	out := struct {
+		plain
+		EndTime json.RawMessage `json:"end_time,omitempty"`
+	}{plain: plain(w)}
+	switch {
+	case w.ClearEndTime:
+		out.EndTime = json.RawMessage("null")
+	case w.EndTime != nil:
+		encoded, err := json.Marshal(*w.EndTime)
+		if err != nil {
+			return nil, err
+		}
+		out.EndTime = encoded
+	}
+	return json.Marshal(out)
 }
 
 type WorkflowTrigger struct {
@@ -130,6 +157,15 @@ func workflowBody(workflow Workflow) Workflow {
 	return workflow
 }
 
+func workflowCreateBody(workflow Workflow) Workflow {
+	if workflow.Description == nil {
+		empty := ""
+		workflow.Description = &empty
+	}
+	workflow.ClearEndTime = workflow.ClearEndTime || workflow.EndTime == nil
+	return workflowBody(workflow)
+}
+
 func workflowWritePath(path string, applyOnExisting bool) string {
 	if applyOnExisting {
 		return path + "?apply_on_existing=true"
@@ -138,7 +174,7 @@ func workflowWritePath(path string, applyOnExisting bool) string {
 }
 
 func (client *APIClient) createWorkflow(workflow Workflow, applyOnExisting bool) (*Workflow, error) {
-	resp, err := client.PostCreate(workflowWritePath(workflowsPath, applyOnExisting), workflowBody(workflow))
+	resp, err := client.PostCreate(workflowWritePath(workflowsPath, applyOnExisting), workflowCreateBody(workflow))
 	if err != nil {
 		return nil, err
 	}

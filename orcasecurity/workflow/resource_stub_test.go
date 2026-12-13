@@ -135,6 +135,67 @@ func TestWorkflowLifecycleKeepsVersionUntilDefinitionChanges(t *testing.T) {
 	}
 }
 
+func TestWorkflowKeepsDescriptionAndEndTimeSetInTheUI(t *testing.T) {
+	stub := testutils.StartWorkflowStub(t)
+	const uiEndTime = "2031-01-01T00:00:00+00:00"
+	setInUI := func() {
+		stub.Mutate("tf-stub-workflow", func(w map[string]any) { w["description"] = "set in ui"; w["end_time"] = uiEndTime })
+	}
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: workflowConfig{}.hcl()},
+			{
+				PreConfig: setInUI,
+				Config:    workflowConfig{}.hcl(),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(address, "description", "set in ui"),
+					resource.TestCheckResourceAttr(address, "end_time", uiEndTime),
+					func(*terraform.State) error {
+						if got := len(stub.Writes("PATCH")); got != 0 {
+							return fmt.Errorf("an unchanged configuration sent %d PATCH request(s)", got)
+						}
+						return nil
+					},
+				),
+			},
+			{
+				Config: workflowConfig{extra: `description = ""
+  end_time    = ""`}.hcl(),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(address, "description", ""),
+					resource.TestCheckResourceAttr(address, "end_time", ""),
+				),
+			},
+		},
+	})
+}
+
+func TestWorkflowApplyOnExistingIsSentOnlyWithTriggerOrDefinitionWrites(t *testing.T) {
+	stub := testutils.StartWorkflowStub(t)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: workflowConfig{extra: "apply_on_existing = true"}.hcl()},
+			{Config: workflowConfig{extra: "apply_on_existing = true\n  description = \"only text\""}.hcl()},
+			{Config: workflowConfig{seconds: 5, extra: "apply_on_existing = true\n  description = \"only text\""}.hcl()},
+		},
+	})
+	if posts := stub.Writes("POST"); len(posts) != 1 || !strings.Contains(posts[0].Query, "apply_on_existing=true") {
+		t.Fatalf("create must send apply_on_existing: %+v", posts)
+	}
+	patches := stub.Writes("PATCH")
+	if len(patches) != 2 {
+		t.Fatalf("expected 2 PATCH requests, got %+v", patches)
+	}
+	if patches[0].Query != "" {
+		t.Errorf("a description-only update must not send apply_on_existing: %q", patches[0].Query)
+	}
+	if !strings.Contains(patches[1].Query, "apply_on_existing=true") {
+		t.Errorf("an update that sends the definition must send apply_on_existing: %q", patches[1].Query)
+	}
+}
+
 func TestWorkflowApplyOnExistingIsAQueryParameter(t *testing.T) {
 	stub := testutils.StartWorkflowStub(t)
 	resource.Test(t, resource.TestCase{

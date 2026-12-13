@@ -22,92 +22,150 @@ func accName() string {
 	return fmt.Sprintf("tf-acc-wasp-2116-%d", time.Now().UnixNano())
 }
 
-func accWorkflow(name, description string, waitSeconds int, extra string) string {
-	return orcasecurity.TestProviderConfig + fmt.Sprintf(`
-resource "orcasecurity_workflow" "test" {
-  name        = %q
-  description = %q
-  %s
-  trigger     = { sonar_query = %s }
-  start       = "dismiss"
-  steps = [
+const accDefaultSteps = `
     { id = "dismiss", next = "pause", change_state_action = { alert_dismissal_details = { reason = "tf acceptance test" } } },
     { id = "pause", next = "end", wait = { seconds = %d } },
-    { id = "end", end = {} },
+    { id = "end", end = {} },`
+
+func accWorkflowWithSteps(name, extra, start, steps string) string {
+	return orcasecurity.TestProviderConfig + fmt.Sprintf(`
+resource "orcasecurity_workflow" "test" {
+  name    = %q
+  %s
+  trigger = { sonar_query = %s }
+  start   = %q
+  steps   = [%s
   ]
 }
-`, name, description, extra, accStatusQuery, waitSeconds)
+`, name, extra, accStatusQuery, start, steps)
 }
 
-func checkLiveVersion(want int64) resource.TestCheckFunc {
+func accWorkflow(name, description string, waitSeconds int, extra string) string {
+	return accWorkflowWithSteps(name, fmt.Sprintf("description = %q\n  %s", description, extra), "dismiss", fmt.Sprintf(accDefaultSteps, waitSeconds))
+}
+
+func accBranchingWorkflow(name string) string {
+	return accWorkflowWithSteps(name, "", "dismiss", `
+    { id = "dismiss", next = "branch", change_state_action = { alert_dismissal_details = { reason = "tf acceptance test" } } },
+    { id = "branch", condition = { case = { query = `+accStatusQuery+`, next = "pause" }, default = "end" } },
+    { id = "pause", next = "end", wait = { seconds = 0 } },
+    { id = "end", end = {} },`)
+}
+
+func accCase(t *testing.T, steps ...resource.TestStep) {
+	t.Helper()
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { orcasecurity.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps:                    steps,
+	})
+}
+
+func checkLiveWorkflow(client *api_client.APIClient, verify func(w *api_client.Workflow) error) resource.TestCheckFunc {
 	return func(s *terraform.State) error {
 		rs, ok := s.RootModule().Resources["orcasecurity_workflow.test"]
 		if !ok {
 			return fmt.Errorf("workflow not in state")
 		}
-		endpoint, token := os.Getenv("ORCASECURITY_API_ENDPOINT"), os.Getenv("ORCASECURITY_API_TOKEN")
-		client, err := api_client.NewAPIClient(&endpoint, &token)
-		if err != nil {
-			return err
-		}
 		w, err := client.GetWorkflow(rs.Primary.ID)
-		if err != nil || w == nil || w.Version == nil {
+		if err != nil || w == nil {
 			return fmt.Errorf("could not read workflow %s: %v", rs.Primary.ID, err)
 		}
-		if *w.Version != want {
-			return fmt.Errorf("workflow %s is at version %d, want %d", rs.Primary.ID, *w.Version, want)
-		}
-		return nil
+		return verify(w)
 	}
 }
 
+func checkLiveVersion(client *api_client.APIClient, want int64) resource.TestCheckFunc {
+	return checkLiveWorkflow(client, func(w *api_client.Workflow) error {
+		if w.Version == nil || *w.Version != want {
+			return fmt.Errorf("workflow %s is at version %v, want %d", w.ID, w.Version, want)
+		}
+		return nil
+	})
+}
+
+func checkLivePriority(client *api_client.APIClient, want int64) resource.TestCheckFunc {
+	return checkLiveWorkflow(client, func(w *api_client.Workflow) error {
+		if w.Priority == nil || *w.Priority != want {
+			return fmt.Errorf("workflow %s is at priority %v, want %d", w.ID, w.Priority, want)
+		}
+		return nil
+	})
+}
+
 func TestAccWorkflow_Lifecycle(t *testing.T) {
-	if os.Getenv("TF_ACC") == "" {
-		t.Skip("TF_ACC not set")
-	}
-	acctest.APIClient(t)
+	client := acctest.APIClient(t)
 	name := accName()
 	const address = "orcasecurity_workflow.test"
 
-	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { orcasecurity.TestAccPreCheck(t) },
-		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
-		Steps: []resource.TestStep{
-			{
-				Config: accWorkflow(name, "first", 0, ""),
-				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttr(address, "name", name),
-					resource.TestCheckResourceAttr(address, "version", "1"),
-					resource.TestCheckResourceAttrSet(address, "id"),
-					checkLiveVersion(1),
-				),
-			},
-			{
-				Config: accWorkflow(name, "second", 0, ""),
-				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttr(address, "description", "second"),
-					resource.TestCheckResourceAttr(address, "version", "1"),
-					checkLiveVersion(1),
-				),
-			},
-			{
-				Config: accWorkflow(name, "second", 60, ""),
-				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttr(address, "version", "2"),
-					checkLiveVersion(2),
-				),
-			},
-			{
-				Config: accWorkflow(name, "second", 60, `status = "disabled"`),
-				Check:  resource.TestCheckResourceAttr(address, "status", "disabled"),
-			},
-			{
-				ResourceName:            address,
-				ImportState:             true,
-				ImportStateVerify:       true,
-				ImportStateVerifyIgnore: []string{"apply_on_existing", "steps.0.change_state_action.alert_dismissal_details.reason"},
-			},
+	accCase(t,
+		resource.TestStep{
+			Config: accWorkflow(name, "first", 0, ""),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(address, "name", name),
+				resource.TestCheckResourceAttr(address, "version", "1"),
+				resource.TestCheckResourceAttrSet(address, "id"),
+				checkLiveVersion(client, 1),
+			),
 		},
+		resource.TestStep{
+			Config: accWorkflow(name, "second", 0, ""),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(address, "description", "second"),
+				resource.TestCheckResourceAttr(address, "version", "1"),
+				checkLiveVersion(client, 1),
+			),
+		},
+		resource.TestStep{
+			Config: accWorkflow(name, "second", 60, ""),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(address, "version", "2"),
+				checkLiveVersion(client, 2),
+			),
+		},
+		resource.TestStep{
+			Config: accWorkflow(name, "second", 60, `status = "disabled"`),
+			Check:  resource.TestCheckResourceAttr(address, "status", "disabled"),
+		},
+		resource.TestStep{
+			ResourceName:            address,
+			ImportState:             true,
+			ImportStateVerify:       true,
+			ImportStateVerifyIgnore: []string{"apply_on_existing"},
+		},
+	)
+}
+
+func TestAccWorkflow_Branching(t *testing.T) {
+	acctest.APIClient(t)
+	const address = "orcasecurity_workflow.test"
+	accCase(t, resource.TestStep{
+		Config: accBranchingWorkflow(accName()),
+		Check: resource.ComposeAggregateTestCheckFunc(
+			resource.TestCheckResourceAttr(address, "steps.1.condition.case.next", "pause"),
+			resource.TestCheckResourceAttr(address, "steps.1.condition.default", "end"),
+		),
+	})
+}
+
+func TestAccWorkflow_Priority(t *testing.T) {
+	client := acctest.APIClient(t)
+	name := accName()
+	accCase(t, resource.TestStep{
+		Config: accWorkflow(name, "priority", 0, "priority = 1"),
+		Check: resource.ComposeAggregateTestCheckFunc(
+			resource.TestCheckResourceAttr("orcasecurity_workflow.test", "priority", "1"),
+			checkLivePriority(client, 1),
+		),
+	})
+}
+
+func TestAccWorkflow_InvalidGraphFailsAtPlan(t *testing.T) {
+	acctest.APIClient(t)
+	accCase(t, resource.TestStep{
+		Config:      accWorkflowWithSteps(accName(), "", "nowhere", fmt.Sprintf(accDefaultSteps, 0)),
+		PlanOnly:    true,
+		ExpectError: regexp.MustCompile(`start references unknown step id`),
 	})
 }
 

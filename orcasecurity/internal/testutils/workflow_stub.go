@@ -231,7 +231,7 @@ func (s *WorkflowStub) insert(body map[string]any) map[string]any {
 	return wf
 }
 
-func (s *WorkflowStub) apply(wf map[string]any, body map[string]any) {
+func (s *WorkflowStub) apply(wf, body map[string]any) {
 	for _, key := range []string{"name", "description", "end_time", "trigger", "business_units"} {
 		if v, ok := body[key]; ok {
 			wf[key] = v

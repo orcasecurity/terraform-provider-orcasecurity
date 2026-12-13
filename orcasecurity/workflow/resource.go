@@ -64,7 +64,7 @@ func normalizeStatus(status string) string {
 	return "disabled"
 }
 
-func endTimePtr(t types.String) *string {
+func knownStringPtr(t types.String) *string {
 	if !tfconv.Known(t) {
 		return nil
 	}
@@ -72,16 +72,26 @@ func endTimePtr(t types.String) *string {
 	return &v
 }
 
+func endTimeToAPI(t types.String) (value *string, clear bool) {
+	value = knownStringPtr(t)
+	if value != nil && *value == "" {
+		return nil, true
+	}
+	return value, false
+}
+
 func scalarsToAPI(m *workflowModel) (api_client.Workflow, error) {
 	trigger, err := triggerToAPI(m.Trigger)
 	if err != nil {
 		return api_client.Workflow{}, err
 	}
+	endTime, clearEndTime := endTimeToAPI(m.EndTime)
 	return api_client.Workflow{
 		Name:          m.Name.ValueString(),
-		Description:   m.Description.ValueString(),
+		Description:   knownStringPtr(m.Description),
 		BusinessUnits: tfconv.SetToStringSlice(m.BusinessUnits),
-		EndTime:       endTimePtr(m.EndTime),
+		EndTime:       endTime,
+		ClearEndTime:  clearEndTime,
 		Trigger:       trigger,
 	}, nil
 }
@@ -95,7 +105,7 @@ func modelFromAPI(w *api_client.Workflow, prior *workflowModel) (workflowModel, 
 	model := workflowModel{
 		ID:              types.StringValue(w.ID),
 		Name:            types.StringValue(w.Name),
-		Description:     tfconv.StringOrNull(w.Description),
+		Description:     tfconv.StringOrNull(w.DescriptionText()),
 		Status:          types.StringValue(normalizeStatus(w.Status)),
 		BusinessUnits:   businessUnitSet(w.BusinessUnits),
 		EndTime:         types.StringNull(),
@@ -238,9 +248,14 @@ func applyComputed(plan *workflowModel, instance *api_client.Workflow) {
 	if plan.BusinessUnits.IsUnknown() || plan.BusinessUnits.IsNull() {
 		plan.BusinessUnits = businessUnitSet(instance.BusinessUnits)
 	}
-	if instance.EndTime != nil {
+	if plan.Description.IsUnknown() {
+		plan.Description = tfconv.StringOrNull(instance.DescriptionText())
+	}
+	switch {
+	case instance.EndTime != nil:
 		plan.EndTime = tfconv.NormalizeEndTime(plan.EndTime, *instance.EndTime)
-	} else {
+	case tfconv.Known(plan.EndTime) && plan.EndTime.ValueString() == "":
+	default:
 		plan.EndTime = types.StringNull()
 	}
 }
@@ -281,7 +296,7 @@ func scalarsChanged(plan, state *workflowModel) (bool, error) {
 	if !reflect.DeepEqual(planned, current) {
 		return true, nil
 	}
-	return !plan.Status.Equal(state.Status) || !plan.ApplyOnExisting.Equal(state.ApplyOnExisting), nil
+	return !plan.Status.Equal(state.Status), nil
 }
 
 func (r *workflowResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -337,7 +352,14 @@ func (r *workflowResource) patch(plan, state *workflowModel, withDefinition bool
 	if !plan.Status.Equal(state.Status) {
 		body.Status = plan.Status.ValueString()
 	}
-	instance, err := r.apiClient.UpdateWorkflow(plan.ID.ValueString(), body, tfconv.BoolIsTrue(plan.ApplyOnExisting))
+	if plan.Description.Equal(state.Description) {
+		body.Description = nil
+	}
+	if plan.EndTime.Equal(state.EndTime) {
+		body.EndTime, body.ClearEndTime = nil, false
+	}
+	reapply := tfconv.BoolIsTrue(plan.ApplyOnExisting) && (withDefinition || !plan.Trigger.SonarQuery.Equal(state.Trigger.SonarQuery))
+	instance, err := r.apiClient.UpdateWorkflow(plan.ID.ValueString(), body, reapply)
 	if err != nil {
 		diags.AddError("Error updating workflow", fmt.Sprintf("Could not update workflow ID %s: %s", plan.ID.ValueString(), err))
 		return nil

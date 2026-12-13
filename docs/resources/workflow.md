@@ -197,8 +197,8 @@ Every change to `start` or `steps` creates a new workflow `version`. Terraform s
 
 - `apply_on_existing` (Boolean) When true, the write that carries it also applies the workflow to existing alerts matching the trigger. Sent with the create or update request only; it is not stored or read back.
 - `business_units` (Set of String) IDs of the business units the workflow applies to. An empty set makes the workflow global. Changes made in the Orca UI are adopted when omitted.
-- `description` (String) Workflow description.
-- `end_time` (String) End time for the workflow (ISO 8601 format). The workflow stops triggering new runs after this time.
+- `description` (String) Workflow description. Changes made in the Orca UI are adopted when omitted; set to an empty string to clear it.
+- `end_time` (String) End time for the workflow (ISO 8601 format). The workflow stops triggering new runs after this time. Changes made in the Orca UI are adopted when omitted; set to an empty string to clear it.
 - `priority` (Number) Evaluation-order priority (1 = evaluated first). Priorities form a single global ordering across all workflows in the organization; the server renumbers other workflows whenever one moves. Omit to leave ordering unmanaged by Terraform. Setting it requires a token with the global Rules Create (admin) permission. A value above the organization's current highest priority is clamped by the server: on create Terraform warns, on update the apply fails and reports the actual placement.
 - `status` (String) Workflow status. Valid values: 'enabled', 'disabled'. Enabling requires business units unless the workflow is global. Changes made in the Orca UI are adopted when omitted.
 
