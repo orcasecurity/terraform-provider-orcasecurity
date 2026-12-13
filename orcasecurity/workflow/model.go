@@ -142,6 +142,5 @@ type integrationActionModel struct {
 	JiraServerTemplate            *action_templates.ExternalConfigWithParent `tfsdk:"jira_server_template"`
 	DatadogTemplate               *action_templates.Datadog                  `tfsdk:"datadog_template"`
 	EmailTemplate                 *emailModel                                `tfsdk:"email_template"`
-	RemediationTemplate           *action_templates.Remediation              `tfsdk:"remediation_template"`
 	AiAgentTemplate               *aiAgentModel                              `tfsdk:"ai_agent_template"`
 }

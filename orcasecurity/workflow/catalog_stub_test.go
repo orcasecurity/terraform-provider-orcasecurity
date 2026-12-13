@@ -3,6 +3,7 @@ package workflow_test
 import (
 	"fmt"
 	"regexp"
+	"strings"
 	"testing"
 
 	"terraform-provider-orcasecurity/orcasecurity"
@@ -61,7 +62,60 @@ func TestWorkflowMooseAndServiceNowStepsSendTheirTypes(t *testing.T) {
 }
 
 func TestWorkflowSiemTokenAttachChangeAndDetach(t *testing.T) {
+	siemTokenLifecycle(t, false)
+}
+
+func TestWorkflowSiemTokenReportedInsideTheDefinition(t *testing.T) {
+	siemTokenLifecycle(t, true)
+}
+
+func TestWorkflowSiemTokenCaseDoesNotCauseDrift(t *testing.T) {
+	testutils.StartWorkflowStub(t)
+	upper := catalogConfig(`siem_token = "` + strings.ToUpper(tokenA) + `"`)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: upper},
+			{Config: upper, PlanOnly: true},
+		},
+	})
+}
+
+func TestWorkflowEmailNeedsAUsableTarget(t *testing.T) {
+	testutils.StartWorkflowStub(t)
+	emailConfig := func(template string) string {
+		return orcasecurity.TestProviderConfig + fmt.Sprintf(`
+resource "orcasecurity_workflow" "t" {
+  name    = "tf-email"
+  start   = "mail"
+  trigger = { sonar_query = %s }
+  steps = [
+    { id = "mail", next = "end", integration_action = { email_template = %s } },
+    { id = "end", end = {} },
+  ]
+}
+`, query, template)
+	}
+	for template, wantErr := range map[string]bool{
+		`{ email = [] }`:          true,
+		`{ multi_alerts = true }`: true,
+		`{ email = [], external_config_id = "cfg-email" }`: false,
+		`{ email = ["a@example.com"] }`:                    false,
+	} {
+		step := resource.TestStep{Config: emailConfig(template), PlanOnly: true}
+		if wantErr {
+			step.ExpectError = regexp.MustCompile("Missing email target")
+		} else {
+			step.ExpectNonEmptyPlan = true
+		}
+		resource.Test(t, resource.TestCase{ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories, Steps: []resource.TestStep{step}})
+	}
+}
+
+func siemTokenLifecycle(t *testing.T, inDefinition bool) {
+	t.Helper()
 	stub := testutils.StartWorkflowStub(t)
+	stub.SiemTokenInDefinition = inDefinition
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{

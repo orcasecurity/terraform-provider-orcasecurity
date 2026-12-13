@@ -19,7 +19,9 @@ type WorkflowStub struct {
 	workflows []map[string]any
 	next      int
 	converted map[string]string
-	Requests  []WorkflowRequest
+	// SiemTokenInDefinition makes the stub report siem_token inside the definition instead of at the top level.
+	SiemTokenInDefinition bool
+	Requests              []WorkflowRequest
 }
 
 type WorkflowRequest struct {
@@ -254,6 +256,10 @@ func (s *WorkflowStub) apply(wf, body map[string]any) {
 		wf["version"] = wf["version"].(int) + 1
 		wf["definition"] = defaultedDefinition(def)
 		wf["siem_token"] = def["siem_token"]
+		if s.SiemTokenInDefinition {
+			wf["definition"].(map[string]any)["siem_token"] = def["siem_token"]
+			wf["siem_token"] = nil
+		}
 	}
 }
 

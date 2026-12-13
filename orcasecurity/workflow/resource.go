@@ -115,10 +115,7 @@ func modelFromAPI(w *api_client.Workflow, prior *workflowModel) (workflowModel, 
 		OrganizationID:  types.StringValue(w.OrganizationID),
 		ApplyOnExisting: prior.ApplyOnExisting,
 		Start:           types.StringValue(w.Definition.Start),
-		SiemToken:       types.StringValue(""),
-	}
-	if w.SiemToken != nil {
-		model.SiemToken = types.StringValue(*w.SiemToken)
+		SiemToken:       siemTokenOf(w, prior.SiemToken),
 	}
 	if w.EndTime != nil {
 		model.EndTime = tfconv.NormalizeEndTime(prior.EndTime, *w.EndTime)
@@ -254,10 +251,7 @@ func applyComputed(plan *workflowModel, instance *api_client.Workflow) {
 		plan.BusinessUnits = businessUnitSet(instance.BusinessUnits)
 	}
 	if plan.SiemToken.IsUnknown() {
-		plan.SiemToken = types.StringValue("")
-		if instance.SiemToken != nil {
-			plan.SiemToken = types.StringValue(*instance.SiemToken)
-		}
+		plan.SiemToken = siemTokenOf(instance, types.StringNull())
 	}
 	if plan.Description.IsUnknown() {
 		plan.Description = types.StringValue(instance.DescriptionText())
@@ -394,4 +388,18 @@ func withAIHint(err error) string {
 		return text + "\n\nAI features are not enabled for this organization, so llm_condition steps cannot be saved. Enable them in Orca or remove the llm_condition steps."
 	}
 	return text
+}
+
+func siemTokenOf(w *api_client.Workflow, prior types.String) types.String {
+	value := ""
+	switch {
+	case w.SiemToken != nil && *w.SiemToken != "":
+		value = *w.SiemToken
+	case w.Definition != nil:
+		value = w.Definition.SiemToken
+	}
+	if tfconv.Known(prior) && strings.EqualFold(prior.ValueString(), value) {
+		return prior
+	}
+	return types.StringValue(value)
 }

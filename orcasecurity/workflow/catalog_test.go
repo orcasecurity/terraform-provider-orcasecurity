@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"terraform-provider-orcasecurity/orcasecurity/action_templates"
+	"terraform-provider-orcasecurity/orcasecurity/api_client"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
@@ -26,7 +27,6 @@ func TestWorkflowIntegrationsMatchTheUICatalog(t *testing.T) {
 	for _, spec := range integrationSpecs {
 		got[spec.attr] = spec.actionType
 	}
-	delete(got, "remediation_template")
 	if !reflect.DeepEqual(got, catalog) {
 		var extra, missing []string
 		for k := range got {
@@ -42,6 +42,21 @@ func TestWorkflowIntegrationsMatchTheUICatalog(t *testing.T) {
 		sort.Strings(extra)
 		sort.Strings(missing)
 		t.Errorf("workflow integrations differ from the catalog: extra %v, missing %v", extra, missing)
+	}
+}
+
+func TestWorkflowOffersNoGatedOrMislabelledIntegrations(t *testing.T) {
+	for _, attr := range []string{"remediation_template", "aws_lambda_template", "aws_security_lake_template"} {
+		if _, ok := integrationSpecByAttr[attr]; ok {
+			t.Errorf("workflow must not offer %s", attr)
+		}
+	}
+}
+
+func TestWorkflowReadsActionType25AsMoose(t *testing.T) {
+	model, err := integrationFromAPI(api_client.WorkflowAction{Type: "integration_action", ActionType: 25, Params: map[string]interface{}{"data": map[string]interface{}{}, "external_config_id": "cfg"}})
+	if err != nil || model.MooseTemplate == nil {
+		t.Errorf("action type 25 must read as moose_template: %+v %v", model, err)
 	}
 }
 

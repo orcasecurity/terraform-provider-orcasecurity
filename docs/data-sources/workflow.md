@@ -188,7 +188,6 @@ Read-Only:
 - `opsgenie_template` (Attributes) Opsgenie template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--opsgenie_template))
 - `pager_duty_template` (Attributes) PagerDuty template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--pager_duty_template))
 - `panther_template` (Attributes) Panther template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--panther_template))
-- `remediation_template` (Attributes) Remediation (Auto Remediate) settings. (see [below for nested schema](#nestedatt--steps--integration_action--remediation_template))
 - `servicenow_incidents_template` (Attributes) ServiceNow Incidents template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--servicenow_incidents_template))
 - `servicenow_si_incidents_template` (Attributes) ServiceNow Security Incidents template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--servicenow_si_incidents_template))
 - `slack_template` (Attributes) Slack template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--slack_template))
@@ -371,14 +370,6 @@ Read-Only:
 Read-Only:
 
 - `external_config_id` (String) Panther external service config UUID.
-
-
-<a id="nestedatt--steps--integration_action--remediation_template"></a>
-### Nested Schema for `steps.integration_action.remediation_template`
-
-Read-Only:
-
-- `remediation_action` (String) The remediation action ID to run (e.g. `AWS-S3-004`).
 
 
 <a id="nestedatt--steps--integration_action--servicenow_incidents_template"></a>

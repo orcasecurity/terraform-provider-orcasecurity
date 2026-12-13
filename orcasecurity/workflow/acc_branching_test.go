@@ -1,6 +1,7 @@
 package workflow_test
 
 import (
+	"fmt"
 	"os"
 	"testing"
 
@@ -45,5 +46,21 @@ func TestAccWorkflow_LlmConditionAndAiFixPr(t *testing.T) {
 	accCase(t,
 		resource.TestStep{Config: config},
 		resource.TestStep{Config: config, PlanOnly: true},
+	)
+}
+
+func TestAccWorkflow_SiemToken(t *testing.T) {
+	token := os.Getenv("ORCASECURITY_ACC_WORKFLOW_SIEM_TOKEN")
+	if token == "" {
+		t.Skip("set ORCASECURITY_ACC_WORKFLOW_SIEM_TOKEN to the ID of an unused API token")
+	}
+	name := accName()
+	steps := accDefaultSteps
+	with := accWorkflowWithSteps(name, `siem_token = "`+token+`"`, "dismiss", fmt.Sprintf(steps, 0))
+	without := accWorkflowWithSteps(name, `siem_token = ""`, "dismiss", fmt.Sprintf(steps, 0))
+	accCase(t,
+		resource.TestStep{Config: with, Check: resource.TestCheckResourceAttr("orcasecurity_workflow.test", "siem_token", token)},
+		resource.TestStep{Config: with, PlanOnly: true},
+		resource.TestStep{Config: without, Check: resource.TestCheckResourceAttr("orcasecurity_workflow.test", "siem_token", "")},
 	)
 }

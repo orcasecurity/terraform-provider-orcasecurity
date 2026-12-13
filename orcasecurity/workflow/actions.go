@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"terraform-provider-orcasecurity/orcasecurity/action_templates"
@@ -121,20 +122,6 @@ func datadogSpec() integrationSpec {
 	}
 }
 
-func remediationSpec() integrationSpec {
-	return integrationSpec{
-		attr:       "remediation_template",
-		actionType: api_client.AutomationRemediationID,
-		schema:     action_templates.RemediationSchema(),
-		encode: func(v any) (map[string]interface{}, *string) {
-			return map[string]interface{}{"remediation_action": v.(*action_templates.Remediation).RemediationAction.ValueString()}, nil
-		},
-		decode: func(data map[string]interface{}, _ *string) any {
-			return &action_templates.Remediation{RemediationAction: dataString(data, "remediation_action")}
-		},
-	}
-}
-
 func emailSpec() integrationSpec {
 	return integrationSpec{
 		attr:       "email_template",
@@ -142,7 +129,7 @@ func emailSpec() integrationSpec {
 		schema: schema.SingleNestedAttribute{
 			Optional:    true,
 			Description: "Email settings. Provide `email` recipients, an email template via `external_config_id`, or both.",
-			Validators:  []validator.Object{tfvalidate.AtLeastOneChildSet("email", "external_config_id")},
+			Validators:  []validator.Object{emailTarget{}},
 			Attributes: map[string]schema.Attribute{
 				"email": schema.ListAttribute{
 					ElementType: types.StringType,
@@ -162,6 +149,26 @@ func emailSpec() integrationSpec {
 		encode: encodeEmail,
 		decode: decodeEmail,
 	}
+}
+
+type emailTarget struct{}
+
+func (emailTarget) Description(context.Context) string {
+	return "at least one recipient in `email` or an `external_config_id` must be set"
+}
+
+func (v emailTarget) MarkdownDescription(ctx context.Context) string { return v.Description(ctx) }
+
+func (emailTarget) ValidateObject(_ context.Context, req validator.ObjectRequest, resp *validator.ObjectResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	ext := stringAttr(req.ConfigValue, "external_config_id")
+	email, _ := req.ConfigValue.Attributes()["email"].(types.List)
+	if ext.IsUnknown() || email.IsUnknown() || tfconv.StringIsSet(ext) || len(email.Elements()) > 0 {
+		return
+	}
+	resp.Diagnostics.AddAttributeError(req.Path, "Missing email target", "Set at least one address in `email`, or an email template through `external_config_id`. An empty `email` list is not enough.")
 }
 
 func encodeEmail(v any) (map[string]interface{}, *string) {
@@ -260,7 +267,6 @@ func buildIntegrationSpecs() []integrationSpec {
 		parentSpec("jira_cloud_template", "Jira Cloud", api_client.AutomationJiraID),
 		parentSpec("jira_server_template", "Jira Server", api_client.AutomationJiraServerID),
 		datadogSpec(),
-		remediationSpec(),
 		emailSpec(),
 		aiAgentSpec(),
 	)

@@ -68,7 +68,7 @@ The side-by-side example below shows one automation and the equivalent workflow.
 
 Differences to keep in mind:
 
-- Only the integrations offered by the workflow builder in the Orca UI are available. `api_token_template` and `opus_template` have no workflow step, and `email_template` has no `asset_tag_keys` or `custom_tag_keys`. `azure_devops_template` has no `parent_issue`.
+- Only the integrations offered by the workflow builder in the Orca UI are available. `remediation_template` (auto-remediation) and `aws_security_lake_template` are not available as workflow steps, and `opus_template` has no workflow step. `api_token_template` becomes the workflow's top-level `siem_token` attribute. In addition, `email_template` has no `asset_tag_keys` or `custom_tag_keys`. `azure_devops_template` has no `parent_issue`.
 - `datadog_template`, `sumo_logic_template` and `chronicle_template` may omit `external_config_id` in a workflow when the organization has a single configuration of that integration.
 - `email_template` can set an email template through `external_config_id` instead of, or together with, `email`.
 - A workflow can branch with a `condition` step and pause with a `wait` step, which automations cannot.
