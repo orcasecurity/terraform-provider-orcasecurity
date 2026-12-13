@@ -33,17 +33,58 @@ var (
 
 const scoreChangeJustificationDescription = "More detailed reasoning as to why these alerts are having their score changed. Optional; empty string is treated as omitted."
 
-// optionalStringAttr builds a plain Optional string attribute. Empty string is
-// treated as omitted at the API layer (setOptionalString drops it), so the API
-// never returns it; on a normal refresh the prior state value is preserved
-// untouched, so `reason = ""` round-trips cleanly. We must NOT use a plan
-// modifier to normalize "" to null here: the Plugin Framework rejects any
-// planned value that differs from config on an Optional (non-Computed)
-// attribute ("planned value ... does not match config value").
+type keepEmptyWhenOmitted struct{}
+
+func (keepEmptyWhenOmitted) Description(context.Context) string {
+	return "An omitted value plans as null, except that an empty string held in state is kept."
+}
+
+func (m keepEmptyWhenOmitted) MarkdownDescription(ctx context.Context) string {
+	return m.Description(ctx)
+}
+
+// Computed lets the plan differ from config: an imported "" must not diff against an omitted attribute.
+func (keepEmptyWhenOmitted) PlanModifyString(_ context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
+	if !req.ConfigValue.IsNull() {
+		return
+	}
+	if !req.StateValue.IsNull() && !req.StateValue.IsUnknown() && req.StateValue.ValueString() == "" {
+		resp.PlanValue = req.StateValue
+		return
+	}
+	resp.PlanValue = types.StringNull()
+}
+
 func optionalStringAttr(description string) schema.StringAttribute {
 	return schema.StringAttribute{
-		Optional:    true,
-		Description: description,
+		Optional:      true,
+		Computed:      true,
+		Description:   description,
+		PlanModifiers: []planmodifier.String{keepEmptyWhenOmitted{}},
+	}
+}
+
+type keepSameInstantEndTime struct{}
+
+func (keepSameInstantEndTime) Description(context.Context) string {
+	return "Keeps the stored end_time when the configured value denotes the same instant."
+}
+
+func (m keepSameInstantEndTime) MarkdownDescription(ctx context.Context) string {
+	return m.Description(ctx)
+}
+
+// Computed lets the plan differ from config: the server rewrites end_time into the organization's UTC offset.
+func (keepSameInstantEndTime) PlanModifyString(_ context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
+	if req.ConfigValue.IsNull() {
+		resp.PlanValue = types.StringNull()
+		return
+	}
+	if req.ConfigValue.IsUnknown() || req.StateValue.IsNull() || req.StateValue.IsUnknown() {
+		return
+	}
+	if normalizeEndTime(req.ConfigValue, req.StateValue.ValueString()).Equal(req.ConfigValue) {
+		resp.PlanValue = req.StateValue
 	}
 }
 
@@ -343,8 +384,12 @@ func (r *automationV2Resource) Schema(_ context.Context, req resource.SchemaRequ
 				},
 			},
 			"end_time": schema.StringAttribute{
-				Description: "End time for the automation (ISO 8601 format). If specified, the automation will automatically disable after this time.",
+				Description: "End time for the automation (ISO 8601 format). If specified, the automation will automatically disable after this time. The same instant written with a different UTC offset is not a change.",
 				Optional:    true,
+				Computed:    true,
+				PlanModifiers: []planmodifier.String{
+					keepSameInstantEndTime{},
+				},
 			},
 			"priority": schema.Int64Attribute{
 				Description: "Evaluation-order priority (1 = evaluated first). Priorities form a single global " +
@@ -720,14 +765,7 @@ func dataString(data map[string]interface{}, key string) types.String {
 	return types.StringNull()
 }
 
-// dataStringOrEmpty behaves like dataString but returns an empty string (not null)
-// when the key is absent or the value is empty. Used only on the import-reconstruct
-// path for reason/justification, whose documented "omitted" form is the empty string
-// ("" is treated as omitted at the API layer, e.g. UI-exported HCL writes reason = "").
-// The API never returns these once omitted, so a plain dataString would import them as
-// null and perpetually diff against a `reason = ""` config. Returning "" makes imported
-// state match that canonical form; a config that omits the field instead converges after
-// one apply (setOptionalString drops the empty value again).
+// dataStringOrEmpty maps an absent value to "", the form keepEmptyWhenOmitted treats as equal to omitted.
 func dataStringOrEmpty(data map[string]interface{}, key string) types.String {
 	if v, ok := data[key]; ok {
 		if s, ok := v.(string); ok {

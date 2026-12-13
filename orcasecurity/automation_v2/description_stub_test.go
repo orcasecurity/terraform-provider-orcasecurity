@@ -19,24 +19,31 @@ import (
 )
 
 type automationStub struct {
-	mu          sync.Mutex
-	exists      bool
-	description string
-	name        string
-	writes      []map[string]any
+	mu     sync.Mutex
+	exists bool
+	doc    map[string]any
+	writes []map[string]any
+}
+
+func defaultStubDoc(name string) map[string]any {
+	return map[string]any{
+		"name":        name,
+		"description": "",
+		"actions":     []any{map[string]any{"type": 1, "data": map[string]any{"reason": "stub"}}},
+	}
 }
 
 func (s *automationStub) setDescription(v string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.description = v
+	s.doc["description"] = v
 }
 
-func (s *automationStub) seed(name string) {
+func (s *automationStub) seed(doc map[string]any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.exists = true
-	s.name = name
+	s.doc = doc
 }
 
 func (s *automationStub) writeBodies() []map[string]any {
@@ -46,15 +53,37 @@ func (s *automationStub) writeBodies() []map[string]any {
 }
 
 func (s *automationStub) instance() map[string]any {
-	return map[string]any{
+	out := map[string]any{
 		"id":           "auto-1",
-		"name":         s.name,
-		"description":  s.description,
 		"status":       "enabled",
 		"organization": "org-1",
 		"filter":       map[string]any{"sonar_query": map[string]any{"models": []string{"Alert"}, "type": "object_set"}},
-		"actions":      []any{map[string]any{"id": "act-1", "type": 4, "data": map[string]any{"reason": "stub"}}},
 	}
+	for k, v := range s.doc {
+		out[k] = v
+	}
+	actions, _ := out["actions"].([]any)
+	withIDs := make([]any, len(actions))
+	for i, a := range actions {
+		act := map[string]any{"id": fmt.Sprintf("act-%d", i+1)}
+		for k, v := range a.(map[string]any) {
+			act[k] = v
+		}
+		withIDs[i] = act
+	}
+	out["actions"] = withIDs
+	return out
+}
+
+func (s *automationStub) store(body map[string]any) {
+	doc := map[string]any{"description": s.doc["description"]}
+	for k, v := range body {
+		doc[k] = v
+	}
+	if d, ok := body["description"].(string); ok {
+		doc["description"] = d
+	}
+	s.doc = doc
 }
 
 func (s *automationStub) handle(w http.ResponseWriter, r *http.Request) {
@@ -74,10 +103,7 @@ func (s *automationStub) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		s.writes = append(s.writes, body)
 		s.exists = true
-		s.name, _ = body["name"].(string)
-		if d, ok := body["description"].(string); ok {
-			s.description = d
-		}
+		s.store(body)
 		envelope()
 	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.URL.Path == "/api/automations/auto-1" && s.exists:
 		envelope()
@@ -91,28 +117,32 @@ func (s *automationStub) handle(w http.ResponseWriter, r *http.Request) {
 
 func startAutomationStub(t *testing.T) *automationStub {
 	t.Helper()
-	s := &automationStub{}
+	s := &automationStub{doc: defaultStubDoc("")}
 	testutils.StartStubProvider(t, http.HandlerFunc(s.handle))
 	return s
 }
 
-func descriptionStubConfig(description string) string {
+func automationConfig(top, block string) string {
 	return orcasecurity.TestProviderConfig + `
 resource "orcasecurity_automation_v2" "test" {
   name   = "desc-stub"
   status = "enabled"
-` + description + `
+` + top + `
   filter = {
     sonar_query = jsonencode({
       models = ["Alert"]
       type   = "object_set"
     })
   }
-  alert_dismissal_details = {
-    reason = "stub"
-  }
+` + block + `
 }
 `
+}
+
+func descriptionStubConfig(description string) string {
+	return automationConfig(description, `  alert_dismissal_details = {
+    reason = "stub"
+  }`)
 }
 
 type descriptionUnchanged struct{}
@@ -157,7 +187,7 @@ func TestAutomationV2Description_OmittedConverges(t *testing.T) {
 
 func TestAutomationV2Description_ImportedStateHasNoDiff(t *testing.T) {
 	stub := startAutomationStub(t)
-	stub.seed("desc-stub")
+	stub.seed(defaultStubDoc("desc-stub"))
 	cfg := descriptionStubConfig("")
 
 	resource.Test(t, resource.TestCase{
