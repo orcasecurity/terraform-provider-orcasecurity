@@ -183,10 +183,13 @@ func TestWorkflowSiemTokenCaseOnlyChangeSendsNoDefinition(t *testing.T) {
 			{Config: upper, Check: resource.ComposeAggregateTestCheckFunc(
 				resource.TestCheckResourceAttr(address, "version", "1"),
 				func(*terraform.State) error {
-					for _, patch := range stub.Writes("PATCH") {
-						if patch.Body["definition"] != nil {
-							return fmt.Errorf("a case-only change sent a definition: %v", patch.Body)
+					for _, method := range []string{"PATCH", "PUT"} {
+						if got := len(stub.Writes(method)); got != 0 {
+							return fmt.Errorf("a case-only change sent %d %s request(s)", got, method)
 						}
+					}
+					if got := len(stub.Writes("POST")); got != 1 {
+						return fmt.Errorf("expected only the initial create POST, got %d", got)
 					}
 					return nil
 				},
