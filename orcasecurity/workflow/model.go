@@ -103,6 +103,8 @@ type verifyModel struct{}
 
 type emailModel struct {
 	Email            types.List   `tfsdk:"email"`
+	AssetTagKeys     types.List   `tfsdk:"asset_tag_keys"`
+	CustomTagKeys    types.List   `tfsdk:"custom_tag_keys"`
 	MultiAlerts      types.Bool   `tfsdk:"multi_alerts"`
 	ExternalConfigID types.String `tfsdk:"external_config_id"`
 }

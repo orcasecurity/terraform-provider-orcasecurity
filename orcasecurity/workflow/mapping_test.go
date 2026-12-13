@@ -188,3 +188,45 @@ func sampleValue(ptr reflect.Type) reflect.Value {
 	}
 	return value
 }
+
+func remediationPairs(alert, action string) []interface{} {
+	return []interface{}{map[string]interface{}{"alert_type": alert, "action": action}}
+}
+
+func TestRemediationDecodeNormalisesPayloadShapes(t *testing.T) {
+	pair := types.ObjectValueMust(remediationPairType.AttrTypes, map[string]attr.Value{"alert_type": str("a"), "action": str("A-1")})
+	cases := map[string]struct {
+		data   map[string]interface{}
+		single types.String
+		pairs  types.List
+	}{
+		"single only":           {map[string]interface{}{"remediation_action": "S-1"}, str("S-1"), types.ListNull(remediationPairType)},
+		"list only":             {map[string]interface{}{"remediation_actions": remediationPairs("a", "A-1")}, types.StringNull(), types.ListValueMust(remediationPairType, []attr.Value{pair})},
+		"single and empty list": {map[string]interface{}{"remediation_action": "S-1", "remediation_actions": []interface{}{}}, str("S-1"), types.ListNull(remediationPairType)},
+		"both filled":           {map[string]interface{}{"remediation_action": "S-1", "remediation_actions": remediationPairs("a", "A-1")}, types.StringNull(), types.ListValueMust(remediationPairType, []attr.Value{pair})},
+		"only empty list":       {map[string]interface{}{"remediation_actions": []interface{}{}}, types.StringNull(), types.ListNull(remediationPairType)},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := remediationSpec().decode(c.data, nil).(*remediationModel)
+			if !got.RemediationAction.Equal(c.single) || !got.RemediationActions.Equal(c.pairs) {
+				t.Errorf("got %+v, want single=%v pairs=%v", got, c.single, c.pairs)
+			}
+		})
+	}
+}
+
+func TestRemediationSingleActionRoundTrips(t *testing.T) {
+	model := &integrationActionModel{RemediationTemplate: &remediationModel{RemediationAction: str("AWS-S3-004"), RemediationActions: types.ListNull(remediationPairType)}}
+	action, ok := integrationToAPI(model)
+	if !ok {
+		t.Fatal("remediation step was not encoded")
+	}
+	wire, _ := json.Marshal(action)
+	var decoded api_client.WorkflowAction
+	_ = json.Unmarshal(wire, &decoded)
+	back, err := integrationFromAPI(decoded)
+	if err != nil || !reflect.DeepEqual(back, model) {
+		t.Errorf("round trip mismatch: err=%v\n got %+v\nwant %+v", err, back, model)
+	}
+}

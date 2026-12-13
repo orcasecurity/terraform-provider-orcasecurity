@@ -33,6 +33,10 @@ A workflow that runs an AI agent:
 
 {{tffile "examples/resources/workflow/ai_agent/workflow.tf"}}
 
+A workflow that runs an automatic remediation, either one action for every alert (`remediation_action`) or one action per alert type (`remediation_actions`):
+
+{{tffile "examples/resources/workflow/remediation/workflow.tf"}}
+
 ## How steps fit together
 
 `start` names the first step. Every step sets exactly one step type (`integration_action`, `change_state_action`, `ai_fix_pr_action`, `condition`, `switch`, `llm_condition`, `wait` or `end`) and, except for the branching steps (`condition`, `switch`, `llm_condition`) and `end`, a `next` step. A `switch` step lists ordered cases and runs the first one whose query matches; an `llm_condition` step lets an AI model pick one option. Both name the step to run for every outcome, including `default`. A workflow has exactly one `end` step, every step must be reachable from `start`, and the graph must not contain a cycle. Terraform checks this at plan time.

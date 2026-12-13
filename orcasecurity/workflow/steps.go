@@ -211,8 +211,9 @@ func conditionFromAPI(a api_client.WorkflowAction, prior *stepModel) (*condition
 }
 
 var stringValueType = reflect.TypeOf(types.String{})
+var listValueType = reflect.TypeOf(types.List{})
 
-// An empty string is stored as omitted by the API, so a configured "" comes back null and would diff forever.
+// An empty string or list is stored as omitted by the API, so a configured "" or [] comes back null and would diff forever.
 func keepPriorEmptyStrings(dst, prior reflect.Value) {
 	switch dst.Kind() {
 	case reflect.Pointer:
@@ -232,6 +233,13 @@ func keepPriorEmptyStringsInStruct(dst, prior reflect.Value) {
 	if dst.Type() == stringValueType {
 		current, old := dst.Interface().(types.String), prior.Interface().(types.String)
 		if current.IsNull() && !old.IsNull() && !old.IsUnknown() && old.ValueString() == "" {
+			dst.Set(prior)
+		}
+		return
+	}
+	if dst.Type() == listValueType {
+		current, old := dst.Interface().(types.List), prior.Interface().(types.List)
+		if current.IsNull() && !old.IsNull() && !old.IsUnknown() && len(old.Elements()) == 0 {
 			dst.Set(prior)
 		}
 		return

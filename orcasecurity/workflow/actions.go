@@ -9,6 +9,7 @@ import (
 	"terraform-provider-orcasecurity/orcasecurity/tfconv"
 	"terraform-provider-orcasecurity/orcasecurity/tfvalidate"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -138,6 +139,7 @@ func remediationSpec() integrationSpec {
 				"remediation_actions": schema.ListNestedAttribute{
 					Optional:    true,
 					Description: "The remediation action to run for each alert type.",
+					Validators:  []validator.List{listvalidator.SizeAtLeast(1)},
 					NestedObject: schema.NestedAttributeObject{
 						Attributes: map[string]schema.Attribute{
 							"alert_type": schema.StringAttribute{Required: true, Description: "The alert type, as in the `AlertType` of the alert (e.g. `S3 Bucket Should Enforce HTTPS`)."},
@@ -164,7 +166,7 @@ func remediationSpec() integrationSpec {
 		},
 		decode: func(data map[string]interface{}, _ *string) any {
 			m := &remediationModel{RemediationAction: dataString(data, "remediation_action"), RemediationActions: types.ListNull(remediationPairType)}
-			if raw, ok := data["remediation_actions"].([]interface{}); ok {
+			if raw, ok := data["remediation_actions"].([]interface{}); ok && len(raw) > 0 {
 				pairs := make([]attr.Value, 0, len(raw))
 				for _, e := range raw {
 					p, _ := e.(map[string]interface{})
@@ -174,6 +176,7 @@ func remediationSpec() integrationSpec {
 					}))
 				}
 				m.RemediationActions = types.ListValueMust(remediationPairType, pairs)
+				m.RemediationAction = types.StringNull()
 			}
 			return m
 		},
@@ -188,13 +191,23 @@ func emailSpec() integrationSpec {
 		actionType: api_client.AutomationEmailID,
 		schema: schema.SingleNestedAttribute{
 			Optional:    true,
-			Description: "Email settings. Provide `email` recipients, an email template via `external_config_id`, or both.",
+			Description: "Email settings. Provide `email` recipients, `asset_tag_keys` or `custom_tag_keys` recipients, an email template via `external_config_id`, or any combination.",
 			Validators:  []validator.Object{emailTarget{}},
 			Attributes: map[string]schema.Attribute{
 				"email": schema.ListAttribute{
 					ElementType: types.StringType,
 					Optional:    true,
 					Description: "Email addresses to send the alerts to.",
+				},
+				"asset_tag_keys": schema.ListAttribute{
+					ElementType: types.StringType,
+					Optional:    true,
+					Description: "Asset tag keys whose values are used to derive the email recipients.",
+				},
+				"custom_tag_keys": schema.ListAttribute{
+					ElementType: types.StringType,
+					Optional:    true,
+					Description: "Custom tag keys whose values are used to derive the email recipients.",
 				},
 				"multi_alerts": schema.BoolAttribute{
 					Optional:    true,
@@ -214,7 +227,7 @@ func emailSpec() integrationSpec {
 type emailTarget struct{}
 
 func (emailTarget) Description(context.Context) string {
-	return "at least one recipient in `email` or an `external_config_id` must be set"
+	return "at least one recipient in `email`, `asset_tag_keys` or `custom_tag_keys`, or an `external_config_id`, must be set"
 }
 
 func (v emailTarget) MarkdownDescription(ctx context.Context) string { return v.Description(ctx) }
@@ -224,11 +237,16 @@ func (emailTarget) ValidateObject(_ context.Context, req validator.ObjectRequest
 		return
 	}
 	ext := stringAttr(req.ConfigValue, "external_config_id")
-	email, _ := req.ConfigValue.Attributes()["email"].(types.List)
-	if ext.IsUnknown() || email.IsUnknown() || tfconv.StringIsSet(ext) || len(email.Elements()) > 0 {
+	if ext.IsUnknown() || tfconv.StringIsSet(ext) {
 		return
 	}
-	resp.Diagnostics.AddAttributeError(req.Path, "Missing email target", "Set at least one address in `email`, or an email template through `external_config_id`. An empty `email` list is not enough.")
+	for _, name := range []string{"email", "asset_tag_keys", "custom_tag_keys"} {
+		list, _ := req.ConfigValue.Attributes()[name].(types.List)
+		if list.IsUnknown() || len(list.Elements()) > 0 {
+			return
+		}
+	}
+	resp.Diagnostics.AddAttributeError(req.Path, "Missing email target", "Set at least one address in `email`, tag keys in `asset_tag_keys` or `custom_tag_keys`, or an email template through `external_config_id`. An empty list is not enough.")
 }
 
 func encodeEmail(v any) (map[string]interface{}, *string) {
@@ -237,6 +255,11 @@ func encodeEmail(v any) (map[string]interface{}, *string) {
 	if tfconv.Known(m.Email) {
 		data["email"] = tfconv.ListToStringSliceNonNull(m.Email)
 	}
+	for key, tags := range map[string]types.List{"asset_tag_keys": m.AssetTagKeys, "custom_tag_keys": m.CustomTagKeys} {
+		if tfconv.Known(tags) && len(tags.Elements()) > 0 {
+			data[key] = tfconv.ListToStringSliceNonNull(tags)
+		}
+	}
 	if tfconv.Known(m.MultiAlerts) {
 		data["multi_alerts"] = m.MultiAlerts.ValueBool()
 	}
@@ -244,14 +267,19 @@ func encodeEmail(v any) (map[string]interface{}, *string) {
 }
 
 func decodeEmail(data map[string]interface{}, ext *string) any {
-	m := &emailModel{ExternalConfigID: tfconv.StringPtrOrNull(ext), Email: types.ListNull(types.StringType), MultiAlerts: types.BoolNull()}
-	if _, ok := data["email"].([]interface{}); ok {
-		m.Email = types.ListValueMust(types.StringType, stringValuesOf(stringsFrom(data["email"])))
-	}
+	m := &emailModel{ExternalConfigID: tfconv.StringPtrOrNull(ext), Email: nonEmptyList(data["email"]), AssetTagKeys: nonEmptyList(data["asset_tag_keys"]), CustomTagKeys: nonEmptyList(data["custom_tag_keys"]), MultiAlerts: types.BoolNull()}
 	if b, ok := data["multi_alerts"].(bool); ok {
 		m.MultiAlerts = types.BoolValue(b)
 	}
 	return m
+}
+
+func nonEmptyList(raw any) types.List {
+	values := stringsFrom(raw)
+	if len(values) == 0 {
+		return types.ListNull(types.StringType)
+	}
+	return types.ListValueMust(types.StringType, stringValuesOf(values))
 }
 
 func stringValuesOf(values []string) []attr.Value {

@@ -178,7 +178,7 @@ Read-Only:
 - `coralogix_template` (Attributes) Coralogix template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--coralogix_template))
 - `cribl_template` (Attributes) Cribl template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--cribl_template))
 - `datadog_template` (Attributes) Datadog template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--datadog_template))
-- `email_template` (Attributes) Email settings. Provide `email` recipients, an email template via `external_config_id`, or both. (see [below for nested schema](#nestedatt--steps--integration_action--email_template))
+- `email_template` (Attributes) Email settings. Provide `email` recipients, `asset_tag_keys` or `custom_tag_keys` recipients, an email template via `external_config_id`, or any combination. (see [below for nested schema](#nestedatt--steps--integration_action--email_template))
 - `gcp_pub_sub_template` (Attributes) GCP Pub/Sub template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--gcp_pub_sub_template))
 - `jira_cloud_template` (Attributes) Jira Cloud template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--jira_cloud_template))
 - `jira_server_template` (Attributes) Jira Server template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--jira_server_template))
@@ -295,6 +295,8 @@ Read-Only:
 
 Read-Only:
 
+- `asset_tag_keys` (List of String) Asset tag keys whose values are used to derive the email recipients.
+- `custom_tag_keys` (List of String) Custom tag keys whose values are used to derive the email recipients.
 - `email` (List of String) Email addresses to send the alerts to.
 - `external_config_id` (String) Email external service config (template) UUID.
 - `multi_alerts` (Boolean) `true` means multiple alerts will be aggregated into 1 email. `false` means the email recipients will receive 1 email per alert.

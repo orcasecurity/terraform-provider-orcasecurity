@@ -307,6 +307,81 @@ resource "orcasecurity_workflow" "ai_agent" {
 }
 ```
 
+A workflow that runs an automatic remediation, either one action for every alert (`remediation_action`) or one action per alert type (`remediation_actions`):
+
+```terraform
+resource "orcasecurity_workflow" "remediate_per_alert_type" {
+  name = "Auto remediate S3 alerts"
+
+  trigger = {
+    sonar_query = jsonencode({
+      models = ["Alert"]
+      type   = "object_set"
+      with = {
+        type     = "operation"
+        operator = "and"
+        values = [
+          { key = "Status", type = "str", operator = "in", values = ["open"] },
+        ]
+      }
+    })
+  }
+
+  start = "remediate"
+  steps = [
+    {
+      id   = "remediate"
+      next = "end"
+      integration_action = {
+        remediation_template = {
+          remediation_actions = [
+            { alert_type = "S3 Bucket Object Versioning not Enabled", action = "AWS-S3-003" },
+            { alert_type = "S3 Bucket Should Enforce HTTPS", action = "AWS-S3-006" },
+          ]
+        }
+      }
+    },
+    {
+      id  = "end"
+      end = {}
+    },
+  ]
+}
+
+resource "orcasecurity_workflow" "remediate_single_action" {
+  name = "Block public access on S3 alerts"
+
+  trigger = {
+    sonar_query = jsonencode({
+      models = ["Alert"]
+      type   = "object_set"
+      with = {
+        type     = "operation"
+        operator = "and"
+        values = [
+          { key = "Status", type = "str", operator = "in", values = ["open"] },
+        ]
+      }
+    })
+  }
+
+  start = "remediate"
+  steps = [
+    {
+      id   = "remediate"
+      next = "end"
+      integration_action = {
+        remediation_template = { remediation_action = "AWS-S3-004" }
+      }
+    },
+    {
+      id  = "end"
+      end = {}
+    },
+  ]
+}
+```
+
 ## How steps fit together
 
 `start` names the first step. Every step sets exactly one step type (`integration_action`, `change_state_action`, `ai_fix_pr_action`, `condition`, `switch`, `llm_condition`, `wait` or `end`) and, except for the branching steps (`condition`, `switch`, `llm_condition`) and `end`, a `next` step. A `switch` step lists ordered cases and runs the first one whose query matches; an `llm_condition` step lets an AI model pick one option. Both name the step to run for every outcome, including `default`. A workflow has exactly one `end` step, every step must be reachable from `start`, and the graph must not contain a cycle. Terraform checks this at plan time.
@@ -495,7 +570,7 @@ Optional:
 - `coralogix_template` (Attributes) Coralogix template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--coralogix_template))
 - `cribl_template` (Attributes) Cribl template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--cribl_template))
 - `datadog_template` (Attributes) Datadog template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--datadog_template))
-- `email_template` (Attributes) Email settings. Provide `email` recipients, an email template via `external_config_id`, or both. (see [below for nested schema](#nestedatt--steps--integration_action--email_template))
+- `email_template` (Attributes) Email settings. Provide `email` recipients, `asset_tag_keys` or `custom_tag_keys` recipients, an email template via `external_config_id`, or any combination. (see [below for nested schema](#nestedatt--steps--integration_action--email_template))
 - `gcp_pub_sub_template` (Attributes) GCP Pub/Sub template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--gcp_pub_sub_template))
 - `jira_cloud_template` (Attributes) Jira Cloud template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--jira_cloud_template))
 - `jira_server_template` (Attributes) Jira Server template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--jira_server_template))
@@ -615,6 +690,8 @@ Optional:
 
 Optional:
 
+- `asset_tag_keys` (List of String) Asset tag keys whose values are used to derive the email recipients.
+- `custom_tag_keys` (List of String) Custom tag keys whose values are used to derive the email recipients.
 - `email` (List of String) Email addresses to send the alerts to.
 - `external_config_id` (String) Email external service config (template) UUID.
 - `multi_alerts` (Boolean) `true` means multiple alerts will be aggregated into 1 email. `false` means the email recipients will receive 1 email per alert.
