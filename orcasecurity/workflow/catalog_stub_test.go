@@ -99,18 +99,17 @@ resource "orcasecurity_workflow" "t" {
 `, query, template)
 	}
 	for template, wantErr := range map[string]bool{
-		`{ email = [] }`:          true,
-		`{ multi_alerts = true }`: true,
-		`{ email = [], external_config_id = "cfg-email" }`: false,
-		`{ email = ["a@example.com"] }`:                    false,
-		`{ external_config_id = "cfg-email" }`:             false,
-		`{ asset_tag_keys = ["env"] }`:                     false,
-		`{ custom_tag_keys = ["team"] }`:                   false,
-		`{ asset_tag_keys = [] }`:                          true,
+		`{ email = [] }`:                       true,
+		`{ multi_alerts = true }`:              true,
+		`{ email = ["a@example.com"] }`:        false,
+		`{ external_config_id = "cfg-email" }`: false,
+		`{ asset_tag_keys = ["env"] }`:         false,
+		`{ custom_tag_keys = ["team"] }`:       false,
+		`{ asset_tag_keys = [] }`:              true,
 	} {
 		step := resource.TestStep{Config: emailConfig(template), PlanOnly: true}
 		if wantErr {
-			step.ExpectError = regexp.MustCompile("Missing email target")
+			step.ExpectError = regexp.MustCompile("Missing email target|Empty list")
 		} else {
 			step.ExpectNonEmptyPlan = true
 		}
@@ -244,6 +243,38 @@ resource "orcasecurity_workflow" "t" {
 	})
 }
 
+func checkNoWrites(stub *testutils.WorkflowStub) func(*terraform.State) error {
+	return func(*terraform.State) error {
+		if got := len(stub.Writes("PATCH")) + len(stub.Writes("PUT")); got != 0 {
+			return fmt.Errorf("applying after import sent %d write(s)", got)
+		}
+		return nil
+	}
+}
+
+func TestWorkflowEmailEmptyListsFailValidation(t *testing.T) {
+	testutils.StartWorkflowStub(t)
+	for _, attr := range []string{"email", "asset_tag_keys", "custom_tag_keys"} {
+		t.Run(attr, func(t *testing.T) {
+			config := orcasecurity.TestProviderConfig + fmt.Sprintf(`
+resource "orcasecurity_workflow" "t" {
+  name    = "tf-email-empty"
+  start   = "mail"
+  trigger = { sonar_query = %s }
+  steps = [
+    { id = "mail", next = "end", integration_action = { email_template = { %s = [], external_config_id = "00000000-0000-4000-8000-0000000000aa" } } },
+    { id = "end", end = {} },
+  ]
+}
+`, query, attr)
+			resource.Test(t, resource.TestCase{
+				ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+				Steps:                    []resource.TestStep{{Config: config, PlanOnly: true, ExpectError: regexp.MustCompile("(?si)omit")}},
+			})
+		})
+	}
+}
+
 func TestWorkflowImportedRemediationStepsPlanNoChanges(t *testing.T) {
 	remediationStep := func(data map[string]any) []any {
 		return []any{
@@ -288,6 +319,7 @@ resource "orcasecurity_workflow" "t" {
 				Steps: []resource.TestStep{
 					{Config: config, ResourceName: address, ImportState: true, ImportStateId: "00000000-0000-4000-8000-000000000001", ImportStatePersist: true},
 					{Config: config, PlanOnly: true},
+					{Config: config, Check: checkNoWrites(stub)},
 				},
 			})
 		})
@@ -298,14 +330,22 @@ func TestWorkflowImportedEmailStepsPlanNoChangesAndSendNoDefinition(t *testing.T
 	cases := map[string]struct {
 		data     map[string]any
 		template string
+		ext      any
 	}{
 		"tags only with empty email": {
 			map[string]any{"email": []any{}, "asset_tag_keys": []any{"env"}, "custom_tag_keys": []any{}, "multi_alerts": false},
 			`{ asset_tag_keys = ["env"], multi_alerts = false }`,
+			nil,
+		},
+		"empty email with external config": {
+			map[string]any{"email": []any{}, "multi_alerts": false},
+			`{ external_config_id = "00000000-0000-4000-8000-0000000000aa", multi_alerts = false }`,
+			"00000000-0000-4000-8000-0000000000aa",
 		},
 		"address list with repeats and mixed case": {
 			map[string]any{"email": []any{"b@example.com", "A@example.com", "b@example.com"}, "asset_tag_keys": []any{}, "multi_alerts": true},
 			`{ email = ["b@example.com", "A@example.com", "b@example.com"], multi_alerts = true }`,
+			nil,
 		},
 	}
 	for name, c := range cases {
@@ -314,7 +354,7 @@ func TestWorkflowImportedEmailStepsPlanNoChangesAndSendNoDefinition(t *testing.T
 			stub.Create("tf-imported-email", []any{
 				map[string]any{"id": "mail", "next": "end", "action": map[string]any{
 					"type": "integration_action", "action_type": api_client.AutomationEmailID,
-					"params": map[string]any{"data": c.data, "external_config_id": nil},
+					"params": map[string]any{"data": c.data, "external_config_id": c.ext},
 				}},
 				map[string]any{"id": "end", "action": map[string]any{"type": "end"}},
 			}, "mail")
@@ -335,12 +375,7 @@ resource "orcasecurity_workflow" "t" {
 				Steps: []resource.TestStep{
 					{Config: config, ResourceName: address, ImportState: true, ImportStateId: "00000000-0000-4000-8000-000000000001", ImportStatePersist: true},
 					{Config: config, PlanOnly: true},
-					{Config: config, Check: func(*terraform.State) error {
-						if got := len(stub.Writes("PATCH")) + len(stub.Writes("PUT")); got != 0 {
-							return fmt.Errorf("applying after import sent %d write(s)", got)
-						}
-						return nil
-					}},
+					{Config: config, Check: checkNoWrites(stub)},
 				},
 			})
 		})

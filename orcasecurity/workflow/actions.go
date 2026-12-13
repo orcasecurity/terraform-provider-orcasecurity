@@ -198,16 +198,19 @@ func emailSpec() integrationSpec {
 					ElementType: types.StringType,
 					Optional:    true,
 					Description: "Email addresses to send the alerts to.",
+					Validators:  []validator.List{nonEmptyOrOmitted{}},
 				},
 				"asset_tag_keys": schema.ListAttribute{
 					ElementType: types.StringType,
 					Optional:    true,
 					Description: "Asset tag keys whose values are used to derive the email recipients.",
+					Validators:  []validator.List{nonEmptyOrOmitted{}},
 				},
 				"custom_tag_keys": schema.ListAttribute{
 					ElementType: types.StringType,
 					Optional:    true,
 					Description: "Custom tag keys whose values are used to derive the email recipients.",
+					Validators:  []validator.List{nonEmptyOrOmitted{}},
 				},
 				"multi_alerts": schema.BoolAttribute{
 					Optional:    true,
@@ -222,6 +225,21 @@ func emailSpec() integrationSpec {
 		encode: encodeEmail,
 		decode: decodeEmail,
 	}
+}
+
+type nonEmptyOrOmitted struct{}
+
+func (nonEmptyOrOmitted) Description(context.Context) string {
+	return "must contain at least one element; omit the attribute instead of setting an empty list"
+}
+
+func (v nonEmptyOrOmitted) MarkdownDescription(ctx context.Context) string { return v.Description(ctx) }
+
+func (v nonEmptyOrOmitted) ValidateList(ctx context.Context, req validator.ListRequest, resp *validator.ListResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() || len(req.ConfigValue.Elements()) > 0 {
+		return
+	}
+	resp.Diagnostics.AddAttributeError(req.Path, "Empty list", "An empty list is not allowed here; omit the attribute instead.")
 }
 
 type emailTarget struct{}
@@ -252,10 +270,7 @@ func (emailTarget) ValidateObject(_ context.Context, req validator.ObjectRequest
 func encodeEmail(v any) (map[string]interface{}, *string) {
 	m := v.(*emailModel)
 	data := map[string]interface{}{}
-	if tfconv.Known(m.Email) {
-		data["email"] = tfconv.ListToStringSliceNonNull(m.Email)
-	}
-	for key, tags := range map[string]types.List{"asset_tag_keys": m.AssetTagKeys, "custom_tag_keys": m.CustomTagKeys} {
+	for key, tags := range map[string]types.List{"email": m.Email, "asset_tag_keys": m.AssetTagKeys, "custom_tag_keys": m.CustomTagKeys} {
 		if tfconv.Known(tags) && len(tags.Elements()) > 0 {
 			data[key] = tfconv.ListToStringSliceNonNull(tags)
 		}

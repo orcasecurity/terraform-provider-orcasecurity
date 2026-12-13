@@ -8,11 +8,10 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
-func TestEmailRecipientsRoundTripKeepsEmptyListAndNull(t *testing.T) {
+func TestEmailRecipientsRoundTripKeepsNullAndSet(t *testing.T) {
 	cases := map[string]types.List{
-		"null":  types.ListNull(types.StringType),
-		"empty": types.ListNull(types.StringType),
-		"set":   types.ListValueMust(types.StringType, []attr.Value{types.StringValue("a@example.com")}),
+		"null": types.ListNull(types.StringType),
+		"set":  types.ListValueMust(types.StringType, []attr.Value{types.StringValue("a@example.com")}),
 	}
 	for name, email := range cases {
 		t.Run(name, func(t *testing.T) {
