@@ -28,6 +28,8 @@ type workflowResource struct {
 	apiClient *api_client.APIClient
 }
 
+const errBuildingWorkflow = "Error building workflow"
+
 func NewWorkflowResource() resource.Resource {
 	return &workflowResource{}
 }
@@ -206,7 +208,7 @@ func (r *workflowResource) Create(ctx context.Context, req resource.CreateReques
 		body.Definition, err = definitionToAPI(&plan)
 	}
 	if err != nil {
-		resp.Diagnostics.AddError("Error building workflow", err.Error())
+		resp.Diagnostics.AddError(errBuildingWorkflow, err.Error())
 		return
 	}
 	if tfconv.Known(plan.Status) {
@@ -298,7 +300,7 @@ func (r *workflowResource) Update(ctx context.Context, req resource.UpdateReques
 		definitionDiffers, err = definitionChanged(&plan, &state)
 	}
 	if err != nil {
-		resp.Diagnostics.AddError("Error building workflow", err.Error())
+		resp.Diagnostics.AddError(errBuildingWorkflow, err.Error())
 		return
 	}
 
@@ -329,7 +331,7 @@ func (r *workflowResource) patch(plan, state *workflowModel, withDefinition bool
 		body.Definition, err = definitionToAPI(plan)
 	}
 	if err != nil {
-		diags.AddError("Error building workflow", err.Error())
+		diags.AddError(errBuildingWorkflow, err.Error())
 		return nil
 	}
 	if !plan.Status.Equal(state.Status) {

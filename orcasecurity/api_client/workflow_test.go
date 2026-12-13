@@ -65,21 +65,7 @@ func TestGetWorkflowNotFound(t *testing.T) {
 func TestWorkflowCreateOpSendsApplyOnExistingAsQuery(t *testing.T) {
 	for _, apply := range []bool{true, false} {
 		client := workflowClient(t, func(req *http.Request) *http.Response {
-			body, _ := io.ReadAll(req.Body)
-			if req.Method != "POST" || req.URL.Path != "/api/workflows" {
-				t.Errorf("unexpected request: %s %s", req.Method, req.URL.Path)
-			}
-			if (req.URL.Query().Get("apply_on_existing") == "true") != apply {
-				t.Errorf("apply_on_existing=%v but query is %q", apply, req.URL.RawQuery)
-			}
-			if strings.Contains(string(body), "apply_on_existing") {
-				t.Errorf("apply_on_existing must not be in the body: %s", body)
-			}
-			var payload map[string]json.RawMessage
-			_ = json.Unmarshal(body, &payload)
-			if string(payload["end_time"]) != "null" || string(payload["business_units"]) != "[]" || payload["definition"] == nil {
-				t.Errorf("unexpected payload: %s", body)
-			}
+			assertCreateRequest(t, req, apply)
 			return jsonResponse(201, workflowResponse)
 		})
 		op := client.WorkflowCreateOp(Workflow{Name: "wf", Definition: &WorkflowDefinition{Start: "e", Steps: []WorkflowStep{{ID: "e", Action: WorkflowAction{Type: "end"}}}}}, apply)
@@ -87,6 +73,25 @@ func TestWorkflowCreateOpSendsApplyOnExistingAsQuery(t *testing.T) {
 		if err != nil || got.ID != workflowID {
 			t.Fatalf("unexpected result: %+v, %v", got, err)
 		}
+	}
+}
+
+func assertCreateRequest(t *testing.T, req *http.Request, apply bool) {
+	t.Helper()
+	body, _ := io.ReadAll(req.Body)
+	if req.Method != "POST" || req.URL.Path != "/api/workflows" {
+		t.Errorf("unexpected request: %s %s", req.Method, req.URL.Path)
+	}
+	if (req.URL.Query().Get("apply_on_existing") == "true") != apply {
+		t.Errorf("apply_on_existing=%v but query is %q", apply, req.URL.RawQuery)
+	}
+	if strings.Contains(string(body), "apply_on_existing") {
+		t.Errorf("apply_on_existing must not be in the body: %s", body)
+	}
+	var payload map[string]json.RawMessage
+	_ = json.Unmarshal(body, &payload)
+	if string(payload["end_time"]) != "null" || string(payload["business_units"]) != "[]" || payload["definition"] == nil {
+		t.Errorf("unexpected payload: %s", body)
 	}
 }
 

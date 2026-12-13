@@ -189,31 +189,32 @@ var stringValueType = reflect.TypeOf(types.String{})
 
 // An empty string is stored as omitted by the API, so a configured "" comes back null and would diff forever.
 func keepPriorEmptyStrings(dst, prior reflect.Value) {
-	if dst.Kind() == reflect.Pointer {
-		if dst.IsNil() || prior.IsNil() {
-			return
-		}
-		keepPriorEmptyStrings(dst.Elem(), prior.Elem())
-		return
-	}
 	switch dst.Kind() {
+	case reflect.Pointer:
+		if !dst.IsNil() && !prior.IsNil() {
+			keepPriorEmptyStrings(dst.Elem(), prior.Elem())
+		}
 	case reflect.Slice:
 		for i := 0; i < dst.Len() && i < prior.Len(); i++ {
 			keepPriorEmptyStrings(dst.Index(i), prior.Index(i))
 		}
 	case reflect.Struct:
-		if dst.Type() == stringValueType {
-			current, old := dst.Interface().(types.String), prior.Interface().(types.String)
-			if current.IsNull() && !old.IsNull() && !old.IsUnknown() && old.ValueString() == "" {
-				dst.Set(prior)
-			}
-			return
+		keepPriorEmptyStringsInStruct(dst, prior)
+	}
+}
+
+func keepPriorEmptyStringsInStruct(dst, prior reflect.Value) {
+	if dst.Type() == stringValueType {
+		current, old := dst.Interface().(types.String), prior.Interface().(types.String)
+		if current.IsNull() && !old.IsNull() && !old.IsUnknown() && old.ValueString() == "" {
+			dst.Set(prior)
 		}
-		if !strings.HasPrefix(dst.Type().PkgPath(), "terraform-provider-orcasecurity") {
-			return
-		}
-		for i := 0; i < dst.NumField(); i++ {
-			keepPriorEmptyStrings(dst.Field(i), prior.Field(i))
-		}
+		return
+	}
+	if !strings.HasPrefix(dst.Type().PkgPath(), "terraform-provider-orcasecurity") {
+		return
+	}
+	for i := 0; i < dst.NumField(); i++ {
+		keepPriorEmptyStrings(dst.Field(i), prior.Field(i))
 	}
 }

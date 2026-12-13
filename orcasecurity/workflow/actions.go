@@ -157,35 +157,43 @@ func emailSpec() integrationSpec {
 				},
 			},
 		},
-		encode: func(v any) (map[string]interface{}, *string) {
-			m := v.(*emailModel)
-			data := map[string]interface{}{}
-			ext := stringPtr(m.ExternalConfigID)
-			if emails := tfconv.ListToStringSlice(m.Email); len(emails) > 0 {
-				data["email"] = emails
-			}
-			if tfconv.Known(m.MultiAlerts) {
-				data["multi_alerts"] = m.MultiAlerts.ValueBool()
-			}
-			return data, ext
-		},
-		decode: func(data map[string]interface{}, ext *string) any {
-			m := &emailModel{ExternalConfigID: tfconv.StringPtrOrNull(ext), Email: types.ListNull(types.StringType), MultiAlerts: types.BoolNull()}
-			if raw, ok := data["email"].([]interface{}); ok && len(raw) > 0 {
-				emails := make([]string, 0, len(raw))
-				for _, e := range raw {
-					if s, ok := e.(string); ok {
-						emails = append(emails, s)
-					}
-				}
-				m.Email = tfconv.StringSliceToListPreserveNull(types.ListNull(types.StringType), emails)
-			}
-			if b, ok := data["multi_alerts"].(bool); ok {
-				m.MultiAlerts = types.BoolValue(b)
-			}
-			return m
-		},
+		encode: encodeEmail,
+		decode: decodeEmail,
 	}
+}
+
+func encodeEmail(v any) (map[string]interface{}, *string) {
+	m := v.(*emailModel)
+	data := map[string]interface{}{}
+	if emails := tfconv.ListToStringSlice(m.Email); len(emails) > 0 {
+		data["email"] = emails
+	}
+	if tfconv.Known(m.MultiAlerts) {
+		data["multi_alerts"] = m.MultiAlerts.ValueBool()
+	}
+	return data, stringPtr(m.ExternalConfigID)
+}
+
+func decodeEmail(data map[string]interface{}, ext *string) any {
+	m := &emailModel{ExternalConfigID: tfconv.StringPtrOrNull(ext), Email: types.ListNull(types.StringType), MultiAlerts: types.BoolNull()}
+	if emails := stringsFrom(data["email"]); len(emails) > 0 {
+		m.Email = tfconv.StringSliceToListPreserveNull(types.ListNull(types.StringType), emails)
+	}
+	if b, ok := data["multi_alerts"].(bool); ok {
+		m.MultiAlerts = types.BoolValue(b)
+	}
+	return m
+}
+
+func stringsFrom(v any) []string {
+	raw, _ := v.([]interface{})
+	out := make([]string, 0, len(raw))
+	for _, e := range raw {
+		if s, ok := e.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func aiAgentSpec() integrationSpec {
