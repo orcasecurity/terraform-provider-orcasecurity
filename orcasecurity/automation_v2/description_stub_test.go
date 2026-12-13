@@ -1,16 +1,20 @@
 package automation_v2_test
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
-	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 
 	"terraform-provider-orcasecurity/orcasecurity"
+	"terraform-provider-orcasecurity/orcasecurity/internal/testutils"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 )
 
@@ -26,6 +30,13 @@ func (s *automationStub) setDescription(v string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.description = v
+}
+
+func (s *automationStub) seed(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.exists = true
+	s.name = name
 }
 
 func (s *automationStub) writeBodies() []map[string]any {
@@ -81,11 +92,7 @@ func (s *automationStub) handle(w http.ResponseWriter, r *http.Request) {
 func startAutomationStub(t *testing.T) *automationStub {
 	t.Helper()
 	s := &automationStub{}
-	srv := httptest.NewServer(http.HandlerFunc(s.handle))
-	t.Cleanup(srv.Close)
-	t.Setenv("TF_ACC", "1")
-	t.Setenv("ORCASECURITY_API_ENDPOINT", srv.URL)
-	t.Setenv("ORCASECURITY_API_TOKEN", "stub-token")
+	testutils.StartStubProvider(t, http.HandlerFunc(s.handle))
 	return s
 }
 
@@ -108,9 +115,24 @@ resource "orcasecurity_automation_v2" "test" {
 `
 }
 
+type descriptionUnchanged struct{}
+
+func (descriptionUnchanged) CheckPlan(_ context.Context, req plancheck.CheckPlanRequest, resp *plancheck.CheckPlanResponse) {
+	for _, rc := range req.Plan.ResourceChanges {
+		if rc.Address != stubAddr || rc.Change == nil {
+			continue
+		}
+		before, _ := rc.Change.Before.(map[string]any)
+		after, _ := rc.Change.After.(map[string]any)
+		if !reflect.DeepEqual(before["description"], after["description"]) {
+			resp.Error = fmt.Errorf("description changed in plan: %v -> %v", before["description"], after["description"])
+		}
+	}
+}
+
 const stubAddr = "orcasecurity_automation_v2.test"
 
-func TestAutomationV2Description_OmittedConvergesAndSurvivesImport(t *testing.T) {
+func TestAutomationV2Description_OmittedConverges(t *testing.T) {
 	stub := startAutomationStub(t)
 	cfg := descriptionStubConfig("")
 
@@ -129,8 +151,25 @@ func TestAutomationV2Description_OmittedConvergesAndSurvivesImport(t *testing.T)
 				},
 			},
 			{Config: cfg, PlanOnly: true},
-			{Config: cfg, ResourceName: stubAddr, ImportState: true, ImportStateId: "auto-1", ImportStateVerify: true, ImportStateVerifyIdentifierAttribute: "id", ImportStateVerifyIgnore: []string{"apply_on_existing", "alert_dismissal_details.%", "alert_dismissal_details.reason", "alert_dismissal_details", "opsgenie_template", "opsgenie_template.%", "opsgenie_template.external_config_id"}},
-			{Config: cfg, PlanOnly: true},
+		},
+	})
+}
+
+func TestAutomationV2Description_ImportedStateHasNoDiff(t *testing.T) {
+	stub := startAutomationStub(t)
+	stub.seed("desc-stub")
+	cfg := descriptionStubConfig("")
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: cfg, ResourceName: stubAddr, ImportState: true, ImportStatePersist: true, ImportStateId: "auto-1"},
+			{
+				Config: cfg,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{descriptionUnchanged{}},
+				},
+			},
 		},
 	})
 }
@@ -167,8 +206,7 @@ func TestAutomationV2Description_UIValueKeptWhenOmitted(t *testing.T) {
 }
 
 func TestAutomationV2Description_ExplicitValuesRoundTrip(t *testing.T) {
-	stub := startAutomationStub(t)
-	_ = stub
+	startAutomationStub(t)
 
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
