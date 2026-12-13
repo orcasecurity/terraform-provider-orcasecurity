@@ -2,6 +2,7 @@ package automation_v2_priorities
 
 import (
 	"context"
+	"terraform-provider-orcasecurity/orcasecurity/action_templates"
 	"terraform-provider-orcasecurity/orcasecurity/api_client"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -46,6 +47,7 @@ func (ds *automationPrioritiesDataSource) Metadata(_ context.Context, req dataso
 
 func (ds *automationPrioritiesDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
+		DeprecationMessage: action_templates.AutomationDeprecationMessage,
 		Description: "Lists the automations visible to the API token (the list is business-unit/RBAC scoped) " +
 			"in evaluation order (priority ascending), including automations not managed by Terraform.",
 		Attributes: map[string]schema.Attribute{

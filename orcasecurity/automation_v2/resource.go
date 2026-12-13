@@ -194,7 +194,8 @@ func (r *automationV2Resource) ImportState(ctx context.Context, req resource.Imp
 
 func (r *automationV2Resource) Schema(_ context.Context, req resource.SchemaRequest, res *resource.SchemaResponse) {
 	res.Schema = schema.Schema{
-		Description: "Provides an automation. You can read more about automations [here](https://docs.orcasecurity.io/docs/automations).",
+		DeprecationMessage: action_templates.AutomationDeprecationMessage,
+		Description:        "Provides an automation. You can read more about automations [here](https://docs.orcasecurity.io/docs/automations).",
 		Attributes: withExternalConfigTemplates(map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed: true,

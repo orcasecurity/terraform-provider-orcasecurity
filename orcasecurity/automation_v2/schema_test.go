@@ -2,6 +2,7 @@ package automation_v2
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -67,5 +68,15 @@ func TestPrioritySchemaIsOptionalNonComputed(t *testing.T) {
 	}
 	if len(attr.Validators) != 1 {
 		t.Errorf("priority must have exactly 1 validator (AtLeast(1)), got %d", len(attr.Validators))
+	}
+}
+
+func TestSchemaIsDeprecatedInFavourOfWorkflow(t *testing.T) {
+	resp := &resource.SchemaResponse{}
+	(&automationV2Resource{}).Schema(context.Background(), resource.SchemaRequest{}, resp)
+	for _, want := range []string{"orcasecurity_workflow", "2027-03-31", "guides/migrate_automation_to_workflow"} {
+		if !strings.Contains(resp.Schema.DeprecationMessage, want) {
+			t.Errorf("deprecation message %q must mention %q", resp.Schema.DeprecationMessage, want)
+		}
 	}
 }

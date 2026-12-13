@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"terraform-provider-orcasecurity/orcasecurity/action_templates"
 	"terraform-provider-orcasecurity/orcasecurity/api_client"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
@@ -50,6 +51,7 @@ func (r *automationPriorityOrderResource) Configure(_ context.Context, req resou
 
 func (r *automationPriorityOrderResource) Schema(_ context.Context, _ resource.SchemaRequest, res *resource.SchemaResponse) {
 	res.Schema = schema.Schema{
+		DeprecationMessage: action_templates.AutomationDeprecationMessage,
 		Description: "Owns the top evaluation-order positions of the organization's automations. " +
 			"The listed automations are assigned priorities 1..N in list order on every apply. " +
 			"Declare at most one instance, and do not combine it with the `priority` attribute " +

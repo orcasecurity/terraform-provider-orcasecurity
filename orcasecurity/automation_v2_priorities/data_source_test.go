@@ -69,3 +69,11 @@ func TestFetchAutomationsEmpty(t *testing.T) {
 		t.Fatalf("expected 0 entries, got %d", len(entries))
 	}
 }
+
+func TestSchemaIsDeprecated(t *testing.T) {
+	resp := &datasource.SchemaResponse{}
+	(&automationPrioritiesDataSource{}).Schema(context.Background(), datasource.SchemaRequest{}, resp)
+	if !strings.Contains(resp.Schema.DeprecationMessage, "orcasecurity_workflow") {
+		t.Errorf("unexpected deprecation message %q", resp.Schema.DeprecationMessage)
+	}
+}
