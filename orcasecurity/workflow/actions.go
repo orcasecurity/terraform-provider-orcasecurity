@@ -126,15 +126,61 @@ func remediationSpec() integrationSpec {
 	return integrationSpec{
 		attr:       "remediation_template",
 		actionType: api_client.AutomationRemediationID,
-		schema:     action_templates.RemediationSchema(),
+		schema: schema.SingleNestedAttribute{
+			Optional:    true,
+			Description: "Remediation (Auto Remediate) settings. Set either `remediation_action` (one action for every alert) or `remediation_actions` (one action per alert type).",
+			Validators:  []validator.Object{tfvalidate.ExactlyOneChildSet("remediation_action", "remediation_actions")},
+			Attributes: map[string]schema.Attribute{
+				"remediation_action": schema.StringAttribute{
+					Optional:    true,
+					Description: "The remediation action ID to run (e.g. `AWS-S3-004`).",
+				},
+				"remediation_actions": schema.ListNestedAttribute{
+					Optional:    true,
+					Description: "The remediation action to run for each alert type.",
+					NestedObject: schema.NestedAttributeObject{
+						Attributes: map[string]schema.Attribute{
+							"alert_type": schema.StringAttribute{Required: true, Description: "The alert type, as in the `AlertType` of the alert (e.g. `S3 Bucket Should Enforce HTTPS`)."},
+							"action":     schema.StringAttribute{Required: true, Description: "The remediation action ID to run for this alert type (e.g. `AWS-S3-006`)."},
+						},
+					},
+				},
+			},
+		},
 		encode: func(v any) (map[string]interface{}, *string) {
-			return map[string]interface{}{"remediation_action": v.(*action_templates.Remediation).RemediationAction.ValueString()}, nil
+			m := v.(*remediationModel)
+			if tfconv.Known(m.RemediationActions) && !m.RemediationActions.IsNull() {
+				pairs := []interface{}{}
+				for _, e := range m.RemediationActions.Elements() {
+					attrs := e.(types.Object).Attributes()
+					pairs = append(pairs, map[string]interface{}{
+						"alert_type": attrs["alert_type"].(types.String).ValueString(),
+						"action":     attrs["action"].(types.String).ValueString(),
+					})
+				}
+				return map[string]interface{}{"remediation_actions": pairs}, nil
+			}
+			return map[string]interface{}{"remediation_action": m.RemediationAction.ValueString()}, nil
 		},
 		decode: func(data map[string]interface{}, _ *string) any {
-			return &action_templates.Remediation{RemediationAction: dataString(data, "remediation_action")}
+			m := &remediationModel{RemediationAction: dataString(data, "remediation_action"), RemediationActions: types.ListNull(remediationPairType)}
+			if raw, ok := data["remediation_actions"].([]interface{}); ok {
+				pairs := make([]attr.Value, 0, len(raw))
+				for _, e := range raw {
+					p, _ := e.(map[string]interface{})
+					pairs = append(pairs, types.ObjectValueMust(remediationPairType.AttrTypes, map[string]attr.Value{
+						"alert_type": dataString(p, "alert_type"),
+						"action":     dataString(p, "action"),
+					}))
+				}
+				m.RemediationActions = types.ListValueMust(remediationPairType, pairs)
+			}
+			return m
 		},
 	}
 }
+
+var remediationPairType = types.ObjectType{AttrTypes: map[string]attr.Type{"alert_type": types.StringType, "action": types.StringType}}
 
 func emailSpec() integrationSpec {
 	return integrationSpec{

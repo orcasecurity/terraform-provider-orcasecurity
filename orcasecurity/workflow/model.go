@@ -107,6 +107,11 @@ type emailModel struct {
 	ExternalConfigID types.String `tfsdk:"external_config_id"`
 }
 
+type remediationModel struct {
+	RemediationAction  types.String `tfsdk:"remediation_action"`
+	RemediationActions types.List   `tfsdk:"remediation_actions"`
+}
+
 type aiAgentModel struct {
 	CustomAgentID types.String `tfsdk:"custom_agent_id"`
 	CoreAgentID   types.String `tfsdk:"core_agent_id"`
@@ -143,6 +148,6 @@ type integrationActionModel struct {
 	JiraServerTemplate            *action_templates.ExternalConfigWithParent `tfsdk:"jira_server_template"`
 	DatadogTemplate               *action_templates.Datadog                  `tfsdk:"datadog_template"`
 	EmailTemplate                 *emailModel                                `tfsdk:"email_template"`
-	RemediationTemplate           *action_templates.Remediation              `tfsdk:"remediation_template"`
+	RemediationTemplate           *remediationModel                          `tfsdk:"remediation_template"`
 	AiAgentTemplate               *aiAgentModel                              `tfsdk:"ai_agent_template"`
 }

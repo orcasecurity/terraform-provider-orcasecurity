@@ -189,7 +189,7 @@ Read-Only:
 - `opsgenie_template` (Attributes) Opsgenie template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--opsgenie_template))
 - `pager_duty_template` (Attributes) PagerDuty template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--pager_duty_template))
 - `panther_template` (Attributes) Panther template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--panther_template))
-- `remediation_template` (Attributes) Remediation (Auto Remediate) settings. (see [below for nested schema](#nestedatt--steps--integration_action--remediation_template))
+- `remediation_template` (Attributes) Remediation (Auto Remediate) settings. Set either `remediation_action` (one action for every alert) or `remediation_actions` (one action per alert type). (see [below for nested schema](#nestedatt--steps--integration_action--remediation_template))
 - `servicenow_incidents_template` (Attributes) ServiceNow Incidents template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--servicenow_incidents_template))
 - `servicenow_si_incidents_template` (Attributes) ServiceNow Security Incidents template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--servicenow_si_incidents_template))
 - `slack_template` (Attributes) Slack template to use for the workflow step. (see [below for nested schema](#nestedatt--steps--integration_action--slack_template))
@@ -388,6 +388,16 @@ Read-Only:
 Read-Only:
 
 - `remediation_action` (String) The remediation action ID to run (e.g. `AWS-S3-004`).
+- `remediation_actions` (Attributes List) The remediation action to run for each alert type. (see [below for nested schema](#nestedatt--steps--integration_action--remediation_template--remediation_actions))
+
+<a id="nestedatt--steps--integration_action--remediation_template--remediation_actions"></a>
+### Nested Schema for `steps.integration_action.remediation_template.remediation_actions`
+
+Read-Only:
+
+- `action` (String) The remediation action ID to run for this alert type (e.g. `AWS-S3-006`).
+- `alert_type` (String) The alert type, as in the `AlertType` of the alert (e.g. `S3 Bucket Should Enforce HTTPS`).
+
 
 
 <a id="nestedatt--steps--integration_action--servicenow_incidents_template"></a>

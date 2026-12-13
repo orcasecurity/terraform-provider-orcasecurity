@@ -172,6 +172,54 @@ resource "orcasecurity_workflow" "t" {
 	})
 }
 
+func TestWorkflowRemediationPerAlertTypeActionsApplyWithoutDrift(t *testing.T) {
+	testutils.StartWorkflowStub(t)
+	config := orcasecurity.TestProviderConfig + fmt.Sprintf(`
+resource "orcasecurity_workflow" "t" {
+  name    = "tf-remediation-pairs"
+  start   = "fix"
+  trigger = { sonar_query = %s }
+  steps = [
+    { id = "fix", next = "end", integration_action = { remediation_template = { remediation_actions = [
+      { alert_type = "S3 Bucket Object Versioning not Enabled", action = "AWS-S3-003" },
+      { alert_type = "S3 Bucket Should Enforce HTTPS", action = "AWS-S3-006" },
+    ] } } },
+    { id = "end", end = {} },
+  ]
+}
+`, query)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: config, Check: resource.TestCheckResourceAttr(address, "steps.0.integration_action.remediation_template.remediation_actions.1.action", "AWS-S3-006")},
+			{Config: config, PlanOnly: true},
+		},
+	})
+}
+
+func TestWorkflowRemediationNeedsExactlyOneOfActionAndActions(t *testing.T) {
+	testutils.StartWorkflowStub(t)
+	both := orcasecurity.TestProviderConfig + fmt.Sprintf(`
+resource "orcasecurity_workflow" "t" {
+  name    = "tf-remediation-both"
+  start   = "fix"
+  trigger = { sonar_query = %s }
+  steps = [
+    { id = "fix", next = "end", integration_action = { remediation_template = { remediation_action = "AWS-S3-004", remediation_actions = [{ alert_type = "x", action = "AWS-S3-003" }] } } },
+    { id = "end", end = {} },
+  ]
+}
+`, query)
+	none := strings.Replace(both, `remediation_action = "AWS-S3-004", remediation_actions = [{ alert_type = "x", action = "AWS-S3-003" }]`, ``, 1)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: both, PlanOnly: true, ExpectError: regexp.MustCompile("(?si)exactly one")},
+			{Config: none, PlanOnly: true, ExpectError: regexp.MustCompile("(?si)exactly one")},
+		},
+	})
+}
+
 func TestWorkflowSiemTokenCaseOnlyChangeSendsNoDefinition(t *testing.T) {
 	stub := testutils.StartWorkflowStub(t)
 	lower := catalogConfig(`siem_token = "` + tokenA + `"`)

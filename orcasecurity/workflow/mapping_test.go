@@ -116,6 +116,9 @@ func TestEveryIntegrationSpecRoundTrips(t *testing.T) {
 			model := &integrationActionModel{}
 			field := reflect.ValueOf(model).Elem().FieldByIndex(integrationFieldIndex[spec.attr])
 			field.Set(sampleValue(field.Type()))
+			if spec.attr == "remediation_template" {
+				model.RemediationTemplate.RemediationAction = types.StringNull()
+			}
 			action, ok := integrationToAPI(model)
 			if !ok || action.ActionType != spec.actionType || action.Type != "integration_action" {
 				t.Fatalf("unexpected action: %+v ok=%v", action, ok)
@@ -175,6 +178,11 @@ func sampleValue(ptr reflect.Type) reflect.Value {
 		case types.Bool:
 			field.Set(reflect.ValueOf(types.BoolValue(true)))
 		case types.List:
+			if tag == "remediation_actions" {
+				pair := types.ObjectValueMust(remediationPairType.AttrTypes, map[string]attr.Value{"alert_type": types.StringValue("v-alert"), "action": types.StringValue("v-action")})
+				field.Set(reflect.ValueOf(types.ListValueMust(remediationPairType, []attr.Value{pair})))
+				continue
+			}
 			field.Set(reflect.ValueOf(types.ListValueMust(types.StringType, []attr.Value{types.StringValue("v-" + tag)})))
 		}
 	}
