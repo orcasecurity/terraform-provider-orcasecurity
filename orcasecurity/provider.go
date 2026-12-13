@@ -268,6 +268,8 @@ func (p *orcasecurityProvider) DataSources(_ context.Context) []func() datasourc
 		shift_left_repository.NewGithubRepositoriesDataSource,
 		shift_left_repository.NewGitlabRepositoriesDataSource,
 		automation_v2_priorities.NewAutomationPrioritiesDataSource,
+		workflow.NewWorkflowDataSource,
+		workflow.NewWorkflowsDataSource,
 		crown_jewel.NewCrownJewelDataSource,
 		compliance_framework.NewComplianceFrameworksDataSource,
 		compliance_framework.NewComplianceFrameworkDataSource,

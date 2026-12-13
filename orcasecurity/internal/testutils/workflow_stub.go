@@ -124,9 +124,10 @@ func (s *WorkflowStub) list(w http.ResponseWriter, r *http.Request) {
 	search := r.URL.Query().Get("search")
 	start, _ := strconv.Atoi(r.URL.Query().Get("start_at_index"))
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	var matched []any
+	matched := []any{}
 	for _, wf := range s.workflows {
-		if strings.Contains(strings.ToLower(wf["name"].(string)), strings.ToLower(search)) {
+		if strings.Contains(strings.ToLower(wf["name"].(string)), strings.ToLower(search)) &&
+			matchesActions(wf, r.URL.Query()["actions"]) && matchesBusinessUnit(wf, r.URL.Query().Get("business_unit")) {
 			matched = append(matched, wf)
 		}
 	}
@@ -138,6 +139,38 @@ func (s *WorkflowStub) list(w http.ResponseWriter, r *http.Request) {
 		end = start + limit
 	}
 	reply(w, http.StatusOK, map[string]any{"status": "success", "data": matched[start:end], "total_items": len(matched)})
+}
+
+func matchesActions(wf map[string]any, actions []string) bool {
+	if len(actions) == 0 {
+		return true
+	}
+	def, _ := wf["definition"].(map[string]any)
+	steps, _ := def["steps"].([]any)
+	for _, raw := range steps {
+		action, _ := raw.(map[string]any)["action"].(map[string]any)
+		if t, ok := action["action_type"]; ok {
+			for _, want := range actions {
+				if fmt.Sprint(t) == want {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func matchesBusinessUnit(wf map[string]any, unit string) bool {
+	if unit == "" || wf["is_global"] == true {
+		return true
+	}
+	bus, _ := wf["business_units"].([]any)
+	for _, bu := range bus {
+		if bu == unit {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *WorkflowStub) item(w http.ResponseWriter, r *http.Request, id string, body map[string]any) {
@@ -276,4 +309,15 @@ func (s *WorkflowStub) setPriority(w http.ResponseWriter, id string, body map[st
 		other["priority"] = i + 1
 	}
 	reply(w, http.StatusOK, map[string]any{"status": "success", "data": wf})
+}
+
+// SampleSteps is a Slack step followed by the end step; start is "notify".
+func SampleSteps() []any {
+	return []any{
+		map[string]any{"id": "notify", "next": "end", "action": map[string]any{
+			"type": "integration_action", "action_type": 2,
+			"params": map[string]any{"data": map[string]any{}, "external_config_id": "cfg-slack"},
+		}},
+		map[string]any{"id": "end", "action": map[string]any{"type": "end"}},
+	}
 }
