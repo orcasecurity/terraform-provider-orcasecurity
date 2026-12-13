@@ -8,6 +8,7 @@ import (
 	"terraform-provider-orcasecurity/orcasecurity/tfconv"
 	"terraform-provider-orcasecurity/orcasecurity/tfvalidate"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -303,7 +304,7 @@ func changeStateSchema() schema.SingleNestedAttribute {
 		Description: "Changes the state of the alert. Set exactly one of the attributes.",
 		Validators: []validator.Object{tfvalidate.ExactlyOneChildSet(
 			"alert_dismissal_details", "snooze_template", "alert_score_decrease_details",
-			"alert_score_increase_details", "alert_score_specify_details",
+			"alert_score_increase_details", "alert_score_specify_details", "change_status_details", "verify_details",
 		)},
 		Attributes: map[string]schema.Attribute{
 			"alert_dismissal_details": action_templates.ReasonJustificationSchema("Dismiss the alert.",
@@ -317,6 +318,20 @@ func changeStateSchema() schema.SingleNestedAttribute {
 				"The reason these alerts are having their score increased. Optional; empty string is treated as omitted.",
 				scoreJustification),
 			"alert_score_specify_details": action_templates.ScoreSpecifySchema(scoreJustification),
+			"change_status_details": schema.SingleNestedAttribute{
+				Optional:    true,
+				Description: "Change the status of the alert.",
+				Attributes: map[string]schema.Attribute{
+					"status":        schema.StringAttribute{Required: true, Description: "New status: 'open' or 'in_progress'.", Validators: []validator.String{stringvalidator.OneOf("open", "in_progress")}},
+					"reason":        action_templates.OptionalString("The reason the status is changed. Optional; empty string is treated as omitted."),
+					"justification": action_templates.OptionalString("More detailed reasoning for the status change. Optional; empty string is treated as omitted."),
+				},
+			},
+			"verify_details": schema.SingleNestedAttribute{
+				Optional:    true,
+				Description: "Verify the alert. Set to `{}`; it has no settings.",
+				Attributes:  map[string]schema.Attribute{},
+			},
 		},
 	}
 }
@@ -345,6 +360,11 @@ func changeStateToAPI(m *changeStateActionModel) (api_client.WorkflowAction, boo
 		return changeState(api_client.AutomationAlertScoreChangeID, reasonParams(*m.ScoreDecrease, map[string]interface{}{"decrease_orca_score": 1})), true
 	case m.ScoreIncrease != nil:
 		return changeState(api_client.AutomationAlertScoreChangeID, reasonParams(*m.ScoreIncrease, map[string]interface{}{"increase_orca_score": 1})), true
+	case m.ChangeStatus != nil:
+		rj := action_templates.ReasonJustification{Reason: m.ChangeStatus.Reason, Justification: m.ChangeStatus.Justification}
+		return changeState(api_client.AutomationChangeStatusID, reasonParams(rj, map[string]interface{}{"status": m.ChangeStatus.Status.ValueString()})), true
+	case m.Verify != nil:
+		return changeState(api_client.AutomationVerifyID, map[string]interface{}{}), true
 	case m.ScoreSpecify != nil:
 		rj := action_templates.ReasonJustification{Reason: m.ScoreSpecify.Reason, Justification: m.ScoreSpecify.Justification}
 		return changeState(api_client.AutomationAlertScoreChangeID, reasonParams(rj, map[string]interface{}{"change_orca_score": m.ScoreSpecify.NewScore.ValueFloat64()})), true
@@ -370,6 +390,12 @@ func changeStateFromAPI(a api_client.WorkflowAction) (*changeStateActionModel, e
 		}}, nil
 	case api_client.AutomationAlertScoreChangeID:
 		return scoreChangeFromAPI(a.Params), nil
+	case api_client.AutomationChangeStatusID:
+		return &changeStateActionModel{ChangeStatus: &changeStatusModel{
+			Status: dataString(a.Params, "status"), Reason: dataString(a.Params, "reason"), Justification: dataString(a.Params, "justification"),
+		}}, nil
+	case api_client.AutomationVerifyID:
+		return &changeStateActionModel{Verify: &verifyModel{}}, nil
 	}
 	return nil, fmt.Errorf("change-state action type %d is not supported by this provider; manage this workflow in the Orca UI", a.ActionType)
 }

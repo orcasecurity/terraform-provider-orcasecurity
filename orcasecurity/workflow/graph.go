@@ -7,11 +7,14 @@ import (
 type stepKind string
 
 const (
-	kindIntegration stepKind = "integration_action"
-	kindChangeState stepKind = "change_state_action"
-	kindCondition   stepKind = "condition"
-	kindWait        stepKind = "wait"
-	kindEnd         stepKind = "end"
+	kindIntegration  stepKind = "integration_action"
+	kindChangeState  stepKind = "change_state_action"
+	kindCondition    stepKind = "condition"
+	kindSwitch       stepKind = "switch"
+	kindLlmCondition stepKind = "llm_condition"
+	kindAiFixPr      stepKind = "ai_fix_pr_action"
+	kindWait         stepKind = "wait"
+	kindEnd          stepKind = "end"
 )
 
 type graphTarget struct {
@@ -35,7 +38,7 @@ type graphProblem struct {
 }
 
 func (s graphStep) branches() bool {
-	return s.Kind == kindCondition
+	return s.Kind == kindCondition || s.Kind == kindSwitch || s.Kind == kindLlmCondition
 }
 
 func (s graphStep) edges() []string {

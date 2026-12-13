@@ -93,8 +93,10 @@ func computedAttribute(a schema.Attribute) dsschema.Attribute {
 }
 
 var dataSourceDescriptions = map[string]string{
-	"description": "Workflow description. Empty when the workflow has none.",
-	"end_time":    "End time for the workflow (ISO 8601 format). The workflow stops triggering new runs after this time. Empty when the workflow has no end time.",
+	"description":    "Workflow description. Empty when the workflow has none.",
+	"status":         "Workflow status: 'enabled' or 'disabled'.",
+	"business_units": "IDs of the business units the workflow applies to. Empty when the workflow is global.",
+	"end_time":       "End time for the workflow (ISO 8601 format). The workflow stops triggering new runs after this time. Empty when the workflow has no end time.",
 }
 
 func (d *workflowDataSource) Schema(ctx context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
@@ -102,9 +104,14 @@ func (d *workflowDataSource) Schema(ctx context.Context, _ datasource.SchemaRequ
 	(&workflowResource{}).Schema(ctx, resource.SchemaRequest{}, &resourceSchema)
 	attrs := computedAttributes(resourceSchema.Schema.Attributes)
 	for name, description := range dataSourceDescriptions {
-		attr := attrs[name].(dsschema.StringAttribute)
-		attr.Description = description
-		attrs[name] = attr
+		switch attr := attrs[name].(type) {
+		case dsschema.StringAttribute:
+			attr.Description = description
+			attrs[name] = attr
+		case dsschema.SetAttribute:
+			attr.Description = description
+			attrs[name] = attr
+		}
 	}
 	attrs["id"] = dsschema.StringAttribute{
 		Optional:    true,

@@ -125,6 +125,146 @@ resource "orcasecurity_workflow" "triage" {
 }
 ```
 
+A workflow that routes alerts with a `switch` step, opens a ticket and changes the alert status:
+
+```terraform
+variable "slack_config_id" {
+  type        = string
+  description = "ID of the Slack external service config."
+}
+
+variable "jira_config_id" {
+  type        = string
+  description = "ID of the Jira Cloud external service config."
+}
+
+resource "orcasecurity_workflow" "route_by_severity" {
+  name = "Route alerts by severity"
+
+  trigger = {
+    sonar_query = jsonencode({
+      models = ["Alert"]
+      type   = "object_set"
+      with   = { key = "Status", type = "str", operator = "in", values = ["open"] }
+    })
+  }
+
+  start = "route"
+  steps = [
+    {
+      id = "route"
+      switch = {
+        cases = [
+          {
+            name = "Critical"
+            query = jsonencode({
+              models = ["Alert"]
+              type   = "object_set"
+              with   = { key = "RiskLevel", type = "str", operator = "in", values = ["critical"] }
+            })
+            next = "page"
+          },
+          {
+            name = "High"
+            query = jsonencode({
+              models = ["Alert"]
+              type   = "object_set"
+              with   = { key = "RiskLevel", type = "str", operator = "in", values = ["high"] }
+            })
+            next = "ticket"
+          },
+        ]
+        default = "end"
+      }
+    },
+    {
+      id   = "page"
+      next = "end"
+      integration_action = {
+        slack_template = { external_config_id = var.slack_config_id }
+      }
+    },
+    {
+      id   = "ticket"
+      next = "in_progress"
+      integration_action = {
+        jira_cloud_template = { external_config_id = var.jira_config_id }
+      }
+    },
+    {
+      id   = "in_progress"
+      next = "end"
+      change_state_action = {
+        change_status_details = { status = "in_progress", reason = "Ticket opened" }
+      }
+    },
+    {
+      id  = "end"
+      end = {}
+    },
+  ]
+}
+```
+
+A workflow that lets an AI model choose a branch (`llm_condition`, which needs AI features enabled for the organization) and asks for an AI-generated fix pull request (`ai_fix_pr_action`):
+
+```terraform
+variable "slack_config_id" {
+  type        = string
+  description = "ID of the Slack external service config."
+}
+
+resource "orcasecurity_workflow" "ai_triage" {
+  name = "AI triage of open alerts"
+
+  trigger = {
+    sonar_query = jsonencode({
+      models = ["Alert"]
+      type   = "object_set"
+      with   = { key = "Status", type = "str", operator = "in", values = ["open"] }
+    })
+  }
+
+  start = "assess"
+  steps = [
+    {
+      id = "assess"
+      llm_condition = {
+        prompt = "Can an attacker exploit this alert from the internet?"
+        options = [
+          { name = "Exploitable", description = "The affected asset is reachable from the internet and the weakness is exploitable.", next = "notify" },
+          { name = "Not exploitable", next = "dismiss" },
+        ]
+        default = "notify"
+      }
+    },
+    {
+      id   = "notify"
+      next = "fix"
+      integration_action = {
+        slack_template = { external_config_id = var.slack_config_id }
+      }
+    },
+    {
+      id               = "fix"
+      next             = "end"
+      ai_fix_pr_action = {}
+    },
+    {
+      id   = "dismiss"
+      next = "end"
+      change_state_action = {
+        alert_dismissal_details = { reason = "Not exploitable" }
+      }
+    },
+    {
+      id  = "end"
+      end = {}
+    },
+  ]
+}
+```
+
 A workflow that runs an AI agent:
 
 ```terraform
@@ -169,7 +309,7 @@ resource "orcasecurity_workflow" "ai_agent" {
 
 ## How steps fit together
 
-`start` names the first step. Every step sets exactly one step type (`integration_action`, `change_state_action`, `condition`, `wait` or `end`) and, except for `condition` and `end` steps, a `next` step. A workflow has exactly one `end` step, every step must be reachable from `start`, and the graph must not contain a cycle. Terraform checks this at plan time.
+`start` names the first step. Every step sets exactly one step type (`integration_action`, `change_state_action`, `ai_fix_pr_action`, `condition`, `switch`, `llm_condition`, `wait` or `end`) and, except for the branching steps (`condition`, `switch`, `llm_condition`) and `end`, a `next` step. A `switch` step lists ordered cases and runs the first one whose query matches; an `llm_condition` step lets an AI model pick one option. Both name the step to run for every outcome, including `default`. A workflow has exactly one `end` step, every step must be reachable from `start`, and the graph must not contain a cycle. Terraform checks this at plan time.
 
 Only the step types and integrations offered by the Orca workflow builder are available. A workflow that uses other step types cannot be read by this provider and has to be managed in the Orca UI.
 
@@ -217,13 +357,20 @@ Required:
 
 Optional:
 
+- `ai_fix_pr_action` (Attributes) Asks for an AI-generated fix for the alert and opens a pull request with it. Set to `{}`; it has no settings. (see [below for nested schema](#nestedatt--steps--ai_fix_pr_action))
 - `change_state_action` (Attributes) Changes the state of the alert. Set exactly one of the attributes. (see [below for nested schema](#nestedatt--steps--change_state_action))
 - `condition` (Attributes) Branches the workflow: runs `case.next` when the alert matches `case.query`, otherwise `default`. The step must not set `next`. (see [below for nested schema](#nestedatt--steps--condition))
 - `end` (Attributes) Terminates the workflow. Set to `{}`. A workflow has exactly one end step and every branch must lead to it. The step must not set `next`. (see [below for nested schema](#nestedatt--steps--end))
 - `integration_action` (Attributes) Runs an integration. Set exactly one integration template. (see [below for nested schema](#nestedatt--steps--integration_action))
+- `llm_condition` (Attributes) Branches the workflow on the answer of an AI model: the model picks one option for the prompt and the alert, and the workflow runs that option's `next` step. `default` runs when it picks none or fails. Needs AI features to be enabled for the organization. The step must not set `next`. (see [below for nested schema](#nestedatt--steps--llm_condition))
 - `name` (String) Display label of the step (at most 100 characters).
-- `next` (String) ID of the step that runs after this one. Required on integration, change-state and wait steps; not allowed on `condition` and `end` steps.
+- `next` (String) ID of the step that runs after this one. Required on integration, change-state, AI fix and wait steps; not allowed on `condition`, `switch`, `llm_condition` and `end` steps.
+- `switch` (Attributes) Branches the workflow on ordered cases: runs the `next` step of the first case whose `query` matches the alert, otherwise `default`. The step must not set `next`. (see [below for nested schema](#nestedatt--steps--switch))
 - `wait` (Attributes) Pauses the workflow. (see [below for nested schema](#nestedatt--steps--wait))
+
+<a id="nestedatt--steps--ai_fix_pr_action"></a>
+### Nested Schema for `steps.ai_fix_pr_action`
+
 
 <a id="nestedatt--steps--change_state_action"></a>
 ### Nested Schema for `steps.change_state_action`
@@ -234,7 +381,9 @@ Optional:
 - `alert_score_decrease_details` (Attributes) Decrease the score of the alert. (see [below for nested schema](#nestedatt--steps--change_state_action--alert_score_decrease_details))
 - `alert_score_increase_details` (Attributes) Increase the score of the alert. (see [below for nested schema](#nestedatt--steps--change_state_action--alert_score_increase_details))
 - `alert_score_specify_details` (Attributes) Details regarding specifying a new score for the selected alerts. (see [below for nested schema](#nestedatt--steps--change_state_action--alert_score_specify_details))
+- `change_status_details` (Attributes) Change the status of the alert. (see [below for nested schema](#nestedatt--steps--change_state_action--change_status_details))
 - `snooze_template` (Attributes) Snooze alert settings. (see [below for nested schema](#nestedatt--steps--change_state_action--snooze_template))
+- `verify_details` (Attributes) Verify the alert. Set to `{}`; it has no settings. (see [below for nested schema](#nestedatt--steps--change_state_action--verify_details))
 
 <a id="nestedatt--steps--change_state_action--alert_dismissal_details"></a>
 ### Nested Schema for `steps.change_state_action.alert_dismissal_details`
@@ -276,6 +425,19 @@ Optional:
 - `reason` (String) The reason these alerts are having their score changed. Optional; empty string is treated as omitted.
 
 
+<a id="nestedatt--steps--change_state_action--change_status_details"></a>
+### Nested Schema for `steps.change_state_action.change_status_details`
+
+Required:
+
+- `status` (String) New status: 'open' or 'in_progress'.
+
+Optional:
+
+- `justification` (String) More detailed reasoning for the status change. Optional; empty string is treated as omitted.
+- `reason` (String) The reason the status is changed. Optional; empty string is treated as omitted.
+
+
 <a id="nestedatt--steps--change_state_action--snooze_template"></a>
 ### Nested Schema for `steps.change_state_action.snooze_template`
 
@@ -287,6 +449,10 @@ Optional:
 
 - `justification` (String) Justification for snoozing. Optional; empty string is treated as omitted.
 - `reason` (String) Reason for snoozing. Optional; empty string is treated as omitted.
+
+
+<a id="nestedatt--steps--change_state_action--verify_details"></a>
+### Nested Schema for `steps.change_state_action.verify_details`
 
 
 
@@ -610,6 +776,51 @@ Required:
 Required:
 
 - `external_config_id` (String) Webhook external service config UUID.
+
+
+
+<a id="nestedatt--steps--llm_condition"></a>
+### Nested Schema for `steps.llm_condition`
+
+Required:
+
+- `default` (String) ID of the step that runs when the model picks no option or fails.
+- `options` (Attributes List) The answers the model can pick, between 1 and 20. Names must be unique (ignoring case) and cannot be "None of the above". (see [below for nested schema](#nestedatt--steps--llm_condition--options))
+- `prompt` (String) The question for the model.
+
+<a id="nestedatt--steps--llm_condition--options"></a>
+### Nested Schema for `steps.llm_condition.options`
+
+Required:
+
+- `name` (String) Option name.
+- `next` (String) ID of the step that runs when the model picks this option.
+
+Optional:
+
+- `description` (String) Tells the model when to pick this option. Empty string is treated as omitted.
+
+
+
+<a id="nestedatt--steps--switch"></a>
+### Nested Schema for `steps.switch`
+
+Required:
+
+- `cases` (Attributes List) The cases, evaluated in order. At least one. (see [below for nested schema](#nestedatt--steps--switch--cases))
+- `default` (String) ID of the step that runs when no case matches.
+
+<a id="nestedatt--steps--switch--cases"></a>
+### Nested Schema for `steps.switch.cases`
+
+Required:
+
+- `next` (String) ID of the step that runs when the query matches.
+- `query` (String) Sonar query as a JSON string, evaluated against the alert.
+
+Optional:
+
+- `name` (String) Display label of the case.
 
 
 

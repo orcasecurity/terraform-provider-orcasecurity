@@ -21,7 +21,8 @@ const maxWaitSeconds = 60 * 60 * 24 * 365
 func stepSchema() schema.NestedAttributeObject {
 	return schema.NestedAttributeObject{
 		Validators: []validator.Object{tfvalidate.ExactlyOneChildSet(
-			string(kindIntegration), string(kindChangeState), string(kindCondition), string(kindWait), string(kindEnd),
+			string(kindIntegration), string(kindChangeState), string(kindAiFixPr), string(kindCondition),
+			string(kindSwitch), string(kindLlmCondition), string(kindWait), string(kindEnd),
 		)},
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -36,10 +37,13 @@ func stepSchema() schema.NestedAttributeObject {
 			},
 			"next": schema.StringAttribute{
 				Optional:    true,
-				Description: "ID of the step that runs after this one. Required on integration, change-state and wait steps; not allowed on `condition` and `end` steps.",
+				Description: "ID of the step that runs after this one. Required on integration, change-state, AI fix and wait steps; not allowed on `condition`, `switch`, `llm_condition` and `end` steps.",
 			},
-			string(kindIntegration): integrationSchema(),
-			string(kindChangeState): changeStateSchema(),
+			string(kindIntegration):  integrationSchema(),
+			string(kindChangeState):  changeStateSchema(),
+			string(kindAiFixPr):      aiFixPrSchema(),
+			string(kindSwitch):       switchSchema(),
+			string(kindLlmCondition): llmConditionSchema(),
 			string(kindCondition): schema.SingleNestedAttribute{
 				Optional:    true,
 				Description: "Branches the workflow: runs `case.next` when the alert matches `case.query`, otherwise `default`. The step must not set `next`.",

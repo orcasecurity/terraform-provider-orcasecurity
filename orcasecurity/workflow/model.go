@@ -33,7 +33,10 @@ type stepModel struct {
 	Next              types.String            `tfsdk:"next"`
 	IntegrationAction *integrationActionModel `tfsdk:"integration_action"`
 	ChangeStateAction *changeStateActionModel `tfsdk:"change_state_action"`
+	AiFixPrAction     *aiFixPrModel           `tfsdk:"ai_fix_pr_action"`
 	Condition         *conditionModel         `tfsdk:"condition"`
+	Switch            *switchModel            `tfsdk:"switch"`
+	LlmCondition      *llmConditionModel      `tfsdk:"llm_condition"`
 	Wait              *waitModel              `tfsdk:"wait"`
 	End               *endModel               `tfsdk:"end"`
 }
@@ -43,6 +46,31 @@ type waitModel struct {
 }
 
 type endModel struct{}
+
+type aiFixPrModel struct{}
+
+type switchModel struct {
+	Cases   []switchCaseModel `tfsdk:"cases"`
+	Default types.String      `tfsdk:"default"`
+}
+
+type switchCaseModel struct {
+	Name  types.String         `tfsdk:"name"`
+	Query jsontypes.Normalized `tfsdk:"query"`
+	Next  types.String         `tfsdk:"next"`
+}
+
+type llmConditionModel struct {
+	Prompt  types.String     `tfsdk:"prompt"`
+	Options []llmOptionModel `tfsdk:"options"`
+	Default types.String     `tfsdk:"default"`
+}
+
+type llmOptionModel struct {
+	Name        types.String `tfsdk:"name"`
+	Description types.String `tfsdk:"description"`
+	Next        types.String `tfsdk:"next"`
+}
 
 type conditionModel struct {
 	Case    *conditionCaseModel `tfsdk:"case"`
@@ -60,7 +88,17 @@ type changeStateActionModel struct {
 	ScoreDecrease *action_templates.ReasonJustification `tfsdk:"alert_score_decrease_details"`
 	ScoreIncrease *action_templates.ReasonJustification `tfsdk:"alert_score_increase_details"`
 	ScoreSpecify  *action_templates.ScoreSpecify        `tfsdk:"alert_score_specify_details"`
+	ChangeStatus  *changeStatusModel                    `tfsdk:"change_status_details"`
+	Verify        *verifyModel                          `tfsdk:"verify_details"`
 }
+
+type changeStatusModel struct {
+	Status        types.String `tfsdk:"status"`
+	Reason        types.String `tfsdk:"reason"`
+	Justification types.String `tfsdk:"justification"`
+}
+
+type verifyModel struct{}
 
 type emailModel struct {
 	Email            types.List   `tfsdk:"email"`

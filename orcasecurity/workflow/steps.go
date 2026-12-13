@@ -18,6 +18,9 @@ import (
 
 const (
 	actionTypeCondition = "condition"
+	actionTypeSwitch    = "switch"
+	actionTypeLlm       = "llm_condition"
+	actionTypeAiFixPr   = "ai_fix_pr_action"
 	actionTypeWait      = "wait"
 	actionTypeEnd       = "end"
 	stepsAttr           = "steps"
@@ -63,6 +66,7 @@ func stepToAPI(s stepModel) (api_client.WorkflowStep, error) {
 	}
 	branching := false
 	ok := true
+	var err error
 	switch {
 	case s.IntegrationAction != nil:
 		step.Action, ok = integrationToAPI(s.IntegrationAction)
@@ -73,6 +77,14 @@ func stepToAPI(s stepModel) (api_client.WorkflowStep, error) {
 		step.Action = api_client.WorkflowAction{Type: actionTypeWait, Seconds: &seconds}
 	case s.End != nil:
 		step.Action = api_client.WorkflowAction{Type: actionTypeEnd}
+		branching = true
+	case s.AiFixPrAction != nil:
+		step.Action = api_client.WorkflowAction{Type: actionTypeAiFixPr}
+	case s.Switch != nil:
+		step.Action, err = switchToAPI(step.ID, s.Switch)
+		branching = true
+	case s.LlmCondition != nil:
+		step.Action = llmConditionToAPI(s.LlmCondition)
 		branching = true
 	case s.Condition != nil && s.Condition.Case != nil:
 		query, err := decodeQuery(s.Condition.Case.Query, fmt.Sprintf("steps[%q].condition.case.query", step.ID))
@@ -87,6 +99,9 @@ func stepToAPI(s stepModel) (api_client.WorkflowStep, error) {
 		branching = true
 	default:
 		ok = false
+	}
+	if err != nil {
+		return step, err
 	}
 	if !ok {
 		return step, fmt.Errorf("step %q must set exactly one step type", step.ID)
@@ -161,6 +176,12 @@ func stepFromAPI(s api_client.WorkflowStep, prior *stepModel) (stepModel, error)
 		model.End = &endModel{}
 	case actionTypeCondition:
 		model.Condition, err = conditionFromAPI(s.Action, prior)
+	case actionTypeSwitch:
+		model.Switch, err = switchFromAPI(s.Action, prior)
+	case actionTypeLlm:
+		model.LlmCondition = llmConditionFromAPI(s.Action)
+	case actionTypeAiFixPr:
+		model.AiFixPrAction = &aiFixPrModel{}
 	default:
 		err = fmt.Errorf("step type %q is not supported by this provider; manage this workflow in the Orca UI", s.Action.Type)
 	}

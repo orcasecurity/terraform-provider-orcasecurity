@@ -80,11 +80,20 @@ type WorkflowAction struct {
 	Seconds    *int64                 `json:"seconds,omitempty"`
 	Cases      []WorkflowCase         `json:"cases,omitempty"`
 	Default    string                 `json:"default,omitempty"`
+	Prompt     string                 `json:"prompt,omitempty"`
+	Options    []WorkflowLLMOption    `json:"options,omitempty"`
 }
 
 type WorkflowCase struct {
 	Query json.RawMessage `json:"query"`
 	Next  string          `json:"next"`
+	Name  *string         `json:"name,omitempty"`
+}
+
+type WorkflowLLMOption struct {
+	Name        string  `json:"name"`
+	Description *string `json:"description,omitempty"`
+	Next        string  `json:"next"`
 }
 
 type WorkflowListFilters struct {

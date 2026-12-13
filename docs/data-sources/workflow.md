@@ -32,13 +32,13 @@ output "workflow_version" {
 
 ### Read-Only
 
-- `business_units` (Set of String) IDs of the business units the workflow applies to. An empty set makes the workflow global. The business units of a workflow cannot be changed in place: changing this value replaces the workflow. Omit it to keep the current ones.
+- `business_units` (Set of String) IDs of the business units the workflow applies to. Empty when the workflow is global.
 - `description` (String) Workflow description. Empty when the workflow has none.
 - `end_time` (String) End time for the workflow (ISO 8601 format). The workflow stops triggering new runs after this time. Empty when the workflow has no end time.
 - `organization_id` (String) ID of the organization that owns the workflow.
 - `priority` (Number) Evaluation-order priority (1 = evaluated first). Priorities form a single global ordering across all workflows in the organization; the server renumbers other workflows whenever one moves. Omit to leave ordering unmanaged by Terraform. Setting it requires a token with the global Rules Create (admin) permission. A value above the organization's current highest priority is clamped by the server: on create Terraform warns, on update the apply fails and reports the actual placement.
 - `start` (String) ID of the first step.
-- `status` (String) Workflow status. Valid values: 'enabled', 'disabled'. Enabling requires business units unless the workflow is global. Changes made in the Orca UI are adopted when omitted.
+- `status` (String) Workflow status: 'enabled' or 'disabled'.
 - `steps` (Attributes List) The steps of the workflow. Each step sets exactly one step type. (see [below for nested schema](#nestedatt--steps))
 - `trigger` (Attributes) What starts the workflow. (see [below for nested schema](#nestedatt--trigger))
 - `version` (Number) Version of the workflow definition. Every change to `start` or `steps` creates a new version; other changes keep it.
@@ -48,14 +48,21 @@ output "workflow_version" {
 
 Read-Only:
 
+- `ai_fix_pr_action` (Attributes) Asks for an AI-generated fix for the alert and opens a pull request with it. Set to `{}`; it has no settings. (see [below for nested schema](#nestedatt--steps--ai_fix_pr_action))
 - `change_state_action` (Attributes) Changes the state of the alert. Set exactly one of the attributes. (see [below for nested schema](#nestedatt--steps--change_state_action))
 - `condition` (Attributes) Branches the workflow: runs `case.next` when the alert matches `case.query`, otherwise `default`. The step must not set `next`. (see [below for nested schema](#nestedatt--steps--condition))
 - `end` (Attributes) Terminates the workflow. Set to `{}`. A workflow has exactly one end step and every branch must lead to it. The step must not set `next`. (see [below for nested schema](#nestedatt--steps--end))
 - `id` (String) Step ID, unique within the workflow. `start` and every `next` refer to it.
 - `integration_action` (Attributes) Runs an integration. Set exactly one integration template. (see [below for nested schema](#nestedatt--steps--integration_action))
+- `llm_condition` (Attributes) Branches the workflow on the answer of an AI model: the model picks one option for the prompt and the alert, and the workflow runs that option's `next` step. `default` runs when it picks none or fails. Needs AI features to be enabled for the organization. The step must not set `next`. (see [below for nested schema](#nestedatt--steps--llm_condition))
 - `name` (String) Display label of the step (at most 100 characters).
-- `next` (String) ID of the step that runs after this one. Required on integration, change-state and wait steps; not allowed on `condition` and `end` steps.
+- `next` (String) ID of the step that runs after this one. Required on integration, change-state, AI fix and wait steps; not allowed on `condition`, `switch`, `llm_condition` and `end` steps.
+- `switch` (Attributes) Branches the workflow on ordered cases: runs the `next` step of the first case whose `query` matches the alert, otherwise `default`. The step must not set `next`. (see [below for nested schema](#nestedatt--steps--switch))
 - `wait` (Attributes) Pauses the workflow. (see [below for nested schema](#nestedatt--steps--wait))
+
+<a id="nestedatt--steps--ai_fix_pr_action"></a>
+### Nested Schema for `steps.ai_fix_pr_action`
+
 
 <a id="nestedatt--steps--change_state_action"></a>
 ### Nested Schema for `steps.change_state_action`
@@ -66,7 +73,9 @@ Read-Only:
 - `alert_score_decrease_details` (Attributes) Decrease the score of the alert. (see [below for nested schema](#nestedatt--steps--change_state_action--alert_score_decrease_details))
 - `alert_score_increase_details` (Attributes) Increase the score of the alert. (see [below for nested schema](#nestedatt--steps--change_state_action--alert_score_increase_details))
 - `alert_score_specify_details` (Attributes) Details regarding specifying a new score for the selected alerts. (see [below for nested schema](#nestedatt--steps--change_state_action--alert_score_specify_details))
+- `change_status_details` (Attributes) Change the status of the alert. (see [below for nested schema](#nestedatt--steps--change_state_action--change_status_details))
 - `snooze_template` (Attributes) Snooze alert settings. (see [below for nested schema](#nestedatt--steps--change_state_action--snooze_template))
+- `verify_details` (Attributes) Verify the alert. Set to `{}`; it has no settings. (see [below for nested schema](#nestedatt--steps--change_state_action--verify_details))
 
 <a id="nestedatt--steps--change_state_action--alert_dismissal_details"></a>
 ### Nested Schema for `steps.change_state_action.alert_dismissal_details`
@@ -105,6 +114,16 @@ Read-Only:
 - `reason` (String) The reason these alerts are having their score changed. Optional; empty string is treated as omitted.
 
 
+<a id="nestedatt--steps--change_state_action--change_status_details"></a>
+### Nested Schema for `steps.change_state_action.change_status_details`
+
+Read-Only:
+
+- `justification` (String) More detailed reasoning for the status change. Optional; empty string is treated as omitted.
+- `reason` (String) The reason the status is changed. Optional; empty string is treated as omitted.
+- `status` (String) New status: 'open' or 'in_progress'.
+
+
 <a id="nestedatt--steps--change_state_action--snooze_template"></a>
 ### Nested Schema for `steps.change_state_action.snooze_template`
 
@@ -113,6 +132,10 @@ Read-Only:
 - `days` (Number) Number of days to snooze (1-365).
 - `justification` (String) Justification for snoozing. Optional; empty string is treated as omitted.
 - `reason` (String) Reason for snoozing. Optional; empty string is treated as omitted.
+
+
+<a id="nestedatt--steps--change_state_action--verify_details"></a>
+### Nested Schema for `steps.change_state_action.verify_details`
 
 
 
@@ -427,6 +450,45 @@ Read-Only:
 Read-Only:
 
 - `external_config_id` (String) Webhook external service config UUID.
+
+
+
+<a id="nestedatt--steps--llm_condition"></a>
+### Nested Schema for `steps.llm_condition`
+
+Read-Only:
+
+- `default` (String) ID of the step that runs when the model picks no option or fails.
+- `options` (Attributes List) The answers the model can pick, between 1 and 20. Names must be unique (ignoring case) and cannot be "None of the above". (see [below for nested schema](#nestedatt--steps--llm_condition--options))
+- `prompt` (String) The question for the model.
+
+<a id="nestedatt--steps--llm_condition--options"></a>
+### Nested Schema for `steps.llm_condition.options`
+
+Read-Only:
+
+- `description` (String) Tells the model when to pick this option. Empty string is treated as omitted.
+- `name` (String) Option name.
+- `next` (String) ID of the step that runs when the model picks this option.
+
+
+
+<a id="nestedatt--steps--switch"></a>
+### Nested Schema for `steps.switch`
+
+Read-Only:
+
+- `cases` (Attributes List) The cases, evaluated in order. At least one. (see [below for nested schema](#nestedatt--steps--switch--cases))
+- `default` (String) ID of the step that runs when no case matches.
+
+<a id="nestedatt--steps--switch--cases"></a>
+### Nested Schema for `steps.switch.cases`
+
+Read-Only:
+
+- `name` (String) Display label of the case.
+- `next` (String) ID of the step that runs when the query matches.
+- `query` (String) Sonar query as a JSON string, evaluated against the alert.
 
 
 

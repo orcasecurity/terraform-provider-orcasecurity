@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"strings"
 	"terraform-provider-orcasecurity/orcasecurity/api_client"
 	"terraform-provider-orcasecurity/orcasecurity/integrations_common"
 	"terraform-provider-orcasecurity/orcasecurity/internal/createrecovery"
@@ -179,7 +180,7 @@ func stringAttr(obj types.Object, name string) types.String {
 func graphStepFromConfig(obj types.Object) graphStep {
 	id, next := stringAttr(obj, "id"), stringAttr(obj, "next")
 	step := graphStep{ID: id.ValueString(), Next: next.ValueString(), NextSet: !next.IsNull(), Unknown: id.IsUnknown() || next.IsUnknown()}
-	for _, kind := range []stepKind{kindIntegration, kindChangeState, kindCondition, kindWait, kindEnd} {
+	for _, kind := range []stepKind{kindIntegration, kindChangeState, kindAiFixPr, kindCondition, kindSwitch, kindLlmCondition, kindWait, kindEnd} {
 		attr, present := obj.Attributes()[string(kind)].(types.Object)
 		if !present {
 			continue
@@ -191,8 +192,8 @@ func graphStepFromConfig(obj types.Object) graphStep {
 			continue
 		}
 		step.Kind = kind
-		if kind == kindCondition {
-			step.Targets, step.Unknown = conditionTargets(attr, step.Unknown)
+		if step.branches() {
+			step.Targets, step.Unknown = branchTargets(kind, attr, step.Unknown)
 		}
 	}
 	return step
@@ -227,7 +228,7 @@ func (r *workflowResource) Create(ctx context.Context, req resource.CreateReques
 
 	instance, err := createrecovery.Run(ctx, r.apiClient.WorkflowCreateOp(body, tfconv.BoolIsTrue(plan.ApplyOnExisting)), &resp.Diagnostics)
 	if err != nil {
-		resp.Diagnostics.AddError("Error creating workflow", "Could not create workflow: "+err.Error())
+		resp.Diagnostics.AddError("Error creating workflow", "Could not create workflow: "+withAIHint(err))
 		return
 	}
 	if instance == nil {
@@ -360,7 +361,7 @@ func (r *workflowResource) patch(plan, state *workflowModel, withDefinition bool
 	reapply := tfconv.BoolIsTrue(plan.ApplyOnExisting) && (withDefinition || !plan.Trigger.SonarQuery.Equal(state.Trigger.SonarQuery))
 	instance, err := r.apiClient.UpdateWorkflow(plan.ID.ValueString(), body, reapply)
 	if err != nil {
-		diags.AddError("Error updating workflow", fmt.Sprintf("Could not update workflow ID %s: %s", plan.ID.ValueString(), err))
+		diags.AddError("Error updating workflow", fmt.Sprintf("Could not update workflow ID %s: %s", plan.ID.ValueString(), withAIHint(err)))
 		return nil
 	}
 	return instance
@@ -375,4 +376,12 @@ func (r *workflowResource) Delete(ctx context.Context, req resource.DeleteReques
 	if err := r.apiClient.DeleteWorkflow(state.ID.ValueString()); err != nil {
 		resp.Diagnostics.AddError("Error deleting workflow", "Could not delete workflow, unexpected error: "+err.Error())
 	}
+}
+
+func withAIHint(err error) string {
+	text := err.Error()
+	if strings.Contains(text, "ai_features_disabled") || strings.Contains(strings.ToLower(text), "ai features are not enabled") {
+		return text + "\n\nAI features are not enabled for this organization, so llm_condition steps cannot be saved. Enable them in Orca or remove the llm_condition steps."
+	}
+	return text
 }

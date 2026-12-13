@@ -277,10 +277,32 @@ func defaultedDefinition(def map[string]any) map[string]any {
 		if t := action["type"]; t == "integration_action" || t == "change_state_action" {
 			action["confirm_timeout_seconds"] = nil
 		}
+		defaultBranchFields(action)
 		step["action"] = action
 		out = append(out, step)
 	}
 	return map[string]any{"start": def["start"], "steps": out}
+}
+
+func defaultBranchFields(action map[string]any) {
+	for key, field := range map[string]string{"cases": "name", "options": "description"} {
+		items, _ := action[key].([]any)
+		if items == nil {
+			continue
+		}
+		defaulted := make([]any, len(items))
+		for i, raw := range items {
+			item := map[string]any{}
+			for k, v := range raw.(map[string]any) {
+				item[k] = v
+			}
+			if _, ok := item[field]; !ok {
+				item[field] = nil
+			}
+			defaulted[i] = item
+		}
+		action[key] = defaulted
+	}
 }
 
 func (s *WorkflowStub) remove(id string) {

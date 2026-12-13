@@ -21,13 +21,21 @@ A workflow that branches on a condition, then notifies, waits, or snoozes:
 
 {{tffile "examples/resources/workflow/branching/workflow.tf"}}
 
+A workflow that routes alerts with a `switch` step, opens a ticket and changes the alert status:
+
+{{tffile "examples/resources/workflow/switch/workflow.tf"}}
+
+A workflow that lets an AI model choose a branch (`llm_condition`, which needs AI features enabled for the organization) and asks for an AI-generated fix pull request (`ai_fix_pr_action`):
+
+{{tffile "examples/resources/workflow/ai_condition/workflow.tf"}}
+
 A workflow that runs an AI agent:
 
 {{tffile "examples/resources/workflow/ai_agent/workflow.tf"}}
 
 ## How steps fit together
 
-`start` names the first step. Every step sets exactly one step type (`integration_action`, `change_state_action`, `condition`, `wait` or `end`) and, except for `condition` and `end` steps, a `next` step. A workflow has exactly one `end` step, every step must be reachable from `start`, and the graph must not contain a cycle. Terraform checks this at plan time.
+`start` names the first step. Every step sets exactly one step type (`integration_action`, `change_state_action`, `ai_fix_pr_action`, `condition`, `switch`, `llm_condition`, `wait` or `end`) and, except for the branching steps (`condition`, `switch`, `llm_condition`) and `end`, a `next` step. A `switch` step lists ordered cases and runs the first one whose query matches; an `llm_condition` step lets an AI model pick one option. Both name the step to run for every outcome, including `default`. A workflow has exactly one `end` step, every step must be reachable from `start`, and the graph must not contain a cycle. Terraform checks this at plan time.
 
 Only the step types and integrations offered by the Orca workflow builder are available. A workflow that uses other step types cannot be read by this provider and has to be managed in the Orca UI.
 
