@@ -47,7 +47,7 @@ data "orcasecurity_workflow" "t" { id = "00000000-0000-4000-8000-000000000002" }
 			{
 				Config: orcasecurity.TestProviderConfig + `
 data "orcasecurity_workflow" "t" { name = "missing" }`,
-				ExpectError: regexp.MustCompile(`No workflow named "missing"`),
+				ExpectError: regexp.MustCompile(`no workflow named "missing"`),
 			},
 			{
 				Config: orcasecurity.TestProviderConfig + `

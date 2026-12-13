@@ -135,7 +135,7 @@ func (d *workflowDataSource) find(config workflowDataModel) (*api_client.Workflo
 	}
 	switch len(matches) {
 	case 0:
-		return nil, fmt.Errorf("No workflow named %q exists", name)
+		return nil, fmt.Errorf("no workflow named %q exists", name)
 	case 1:
 		return d.apiClient.GetWorkflow(matches[0].ID)
 	}

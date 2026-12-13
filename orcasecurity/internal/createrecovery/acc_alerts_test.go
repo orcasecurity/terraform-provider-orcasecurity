@@ -59,6 +59,23 @@ resource "orcasecurity_automation_v2" "t" {
 			ids: (*api_client.APIClient).ListAutomationV2IDsByName,
 		},
 		accCase{
+			name: "workflow", address: "orcasecurity_workflow.t", path: "/api/workflows",
+			config: func(n string) string {
+				return fmt.Sprintf(`
+resource "orcasecurity_workflow" "t" {
+  name    = %q
+  status  = "disabled"
+  trigger = { sonar_query = jsonencode({ "models" : ["Alert"], "type" : "object_set", "with" : { "key" : "AlertType", "type" : "str", "values" : [%q], "operator" : "in" } }) }
+  start   = "dismiss"
+  steps = [
+    { id = "dismiss", next = "end", change_state_action = { alert_dismissal_details = { reason = "WASP-2116" } } },
+    { id = "end", end = {} },
+  ]
+}`, n, n)
+			},
+			ids: (*api_client.APIClient).ListWorkflowIDsByName,
+		},
+		accCase{
 			name: "custom_compliance_framework", address: "orcasecurity_custom_compliance_framework.t", path: "/api/compliance/frameworks",
 			config: func(n string) string {
 				return fmt.Sprintf(`
