@@ -43,10 +43,6 @@ func withExternalConfigTemplates(attrs map[string]schema.Attribute) map[string]s
 
 const scoreChangeJustificationDescription = "More detailed reasoning as to why these alerts are having their score changed. Optional; empty string is treated as omitted."
 
-func optionalStringAttr(description string) schema.StringAttribute {
-	return action_templates.OptionalString(description)
-}
-
 type automationV2Resource struct {
 	apiClient *api_client.APIClient
 }

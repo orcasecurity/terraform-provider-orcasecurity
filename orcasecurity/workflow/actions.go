@@ -1,0 +1,374 @@
+package workflow
+
+import (
+	"fmt"
+	"reflect"
+	"terraform-provider-orcasecurity/orcasecurity/action_templates"
+	"terraform-provider-orcasecurity/orcasecurity/api_client"
+	"terraform-provider-orcasecurity/orcasecurity/tfconv"
+	"terraform-provider-orcasecurity/orcasecurity/tfvalidate"
+
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+)
+
+const (
+	stepSubject         = "workflow step"
+	aiAgentActionTypeID = 42
+	actionTypeIntegr    = "integration_action"
+	actionTypeChange    = "change_state_action"
+)
+
+type integrationSpec struct {
+	attr       string
+	actionType int32
+	schema     schema.SingleNestedAttribute
+	encode     func(v any) (data map[string]interface{}, externalConfigID *string)
+	decode     func(data map[string]interface{}, externalConfigID *string) any
+}
+
+var optionalConfigAttrs = map[string]bool{"sumo_logic_template": true, "chronicle_template": true}
+
+var integrationSpecs = buildIntegrationSpecs()
+
+var (
+	integrationSpecByAttr = indexSpecs()
+	integrationFieldIndex = integrationFieldIndexes()
+)
+
+func indexSpecs() map[string]integrationSpec {
+	out := make(map[string]integrationSpec, len(integrationSpecs))
+	for _, s := range integrationSpecs {
+		out[s.attr] = s
+	}
+	return out
+}
+
+func integrationFieldIndexes() map[string][]int {
+	out := map[string][]int{}
+	t := reflect.TypeOf(integrationActionModel{})
+	for i := 0; i < t.NumField(); i++ {
+		out[t.Field(i).Tag.Get("tfsdk")] = []int{i}
+	}
+	return out
+}
+
+func stringPtr(s types.String) *string {
+	if !tfconv.StringIsSet(s) {
+		return nil
+	}
+	v := s.ValueString()
+	return &v
+}
+
+func dataString(data map[string]interface{}, key string) types.String {
+	s, _ := data[key].(string)
+	return tfconv.StringOrNull(s)
+}
+
+func setOptional(data map[string]interface{}, key string, value types.String) {
+	if tfconv.StringIsSet(value) {
+		data[key] = value.ValueString()
+	}
+}
+
+func externalConfigSpec(attr, label string, actionType int32) integrationSpec {
+	return integrationSpec{
+		attr:       attr,
+		actionType: actionType,
+		schema:     action_templates.ExternalConfigSchema(label, stepSubject, !optionalConfigAttrs[attr]),
+		encode: func(v any) (map[string]interface{}, *string) {
+			return map[string]interface{}{}, stringPtr(v.(*action_templates.ExternalConfig).ExternalConfigID)
+		},
+		decode: func(_ map[string]interface{}, ext *string) any {
+			return &action_templates.ExternalConfig{ExternalConfigID: tfconv.StringPtrOrNull(ext)}
+		},
+	}
+}
+
+func parentSpec(attr, label string, actionType int32) integrationSpec {
+	return integrationSpec{
+		attr:       attr,
+		actionType: actionType,
+		schema:     action_templates.ExternalConfigWithParentSchema(label, stepSubject, "Automatically nest under this parent issue."),
+		encode: func(v any) (map[string]interface{}, *string) {
+			m := v.(*action_templates.ExternalConfigWithParent)
+			data := map[string]interface{}{}
+			setOptional(data, "parent_id", m.ParentIssueID)
+			return data, stringPtr(m.ExternalConfigID)
+		},
+		decode: func(data map[string]interface{}, ext *string) any {
+			return &action_templates.ExternalConfigWithParent{ExternalConfigID: tfconv.StringPtrOrNull(ext), ParentIssueID: dataString(data, "parent_id")}
+		},
+	}
+}
+
+func datadogSpec() integrationSpec {
+	return integrationSpec{
+		attr:       "datadog_template",
+		actionType: api_client.AutomationDatadogID,
+		schema:     action_templates.DatadogSchema(stepSubject, false),
+		encode: func(v any) (map[string]interface{}, *string) {
+			m := v.(*action_templates.Datadog)
+			return map[string]interface{}{"type": m.Type.ValueString()}, stringPtr(m.ExternalConfigID)
+		},
+		decode: func(data map[string]interface{}, ext *string) any {
+			return &action_templates.Datadog{ExternalConfigID: tfconv.StringPtrOrNull(ext), Type: dataString(data, "type")}
+		},
+	}
+}
+
+func remediationSpec() integrationSpec {
+	return integrationSpec{
+		attr:       "remediation_template",
+		actionType: api_client.AutomationRemediationID,
+		schema:     action_templates.RemediationSchema(),
+		encode: func(v any) (map[string]interface{}, *string) {
+			return map[string]interface{}{"remediation_action": v.(*action_templates.Remediation).RemediationAction.ValueString()}, nil
+		},
+		decode: func(data map[string]interface{}, _ *string) any {
+			return &action_templates.Remediation{RemediationAction: dataString(data, "remediation_action")}
+		},
+	}
+}
+
+func emailSpec() integrationSpec {
+	return integrationSpec{
+		attr:       "email_template",
+		actionType: api_client.AutomationEmailID,
+		schema: schema.SingleNestedAttribute{
+			Optional:    true,
+			Description: "Email settings. Provide `email` recipients, an email template via `external_config_id`, or both.",
+			Validators:  []validator.Object{tfvalidate.AtLeastOneChildSet("email", "external_config_id")},
+			Attributes: map[string]schema.Attribute{
+				"email": schema.ListAttribute{
+					ElementType: types.StringType,
+					Optional:    true,
+					Description: "Email addresses to send the alerts to.",
+				},
+				"multi_alerts": schema.BoolAttribute{
+					Optional:    true,
+					Description: "`true` means multiple alerts will be aggregated into 1 email. `false` means the email recipients will receive 1 email per alert.",
+				},
+				"external_config_id": schema.StringAttribute{
+					Optional:    true,
+					Description: "Email external service config (template) UUID.",
+				},
+			},
+		},
+		encode: func(v any) (map[string]interface{}, *string) {
+			m := v.(*emailModel)
+			data := map[string]interface{}{}
+			ext := stringPtr(m.ExternalConfigID)
+			if emails := tfconv.ListToStringSlice(m.Email); len(emails) > 0 {
+				data["email"] = emails
+			}
+			if tfconv.Known(m.MultiAlerts) {
+				data["multi_alerts"] = m.MultiAlerts.ValueBool()
+			}
+			return data, ext
+		},
+		decode: func(data map[string]interface{}, ext *string) any {
+			m := &emailModel{ExternalConfigID: tfconv.StringPtrOrNull(ext), Email: types.ListNull(types.StringType), MultiAlerts: types.BoolNull()}
+			if raw, ok := data["email"].([]interface{}); ok && len(raw) > 0 {
+				emails := make([]string, 0, len(raw))
+				for _, e := range raw {
+					if s, ok := e.(string); ok {
+						emails = append(emails, s)
+					}
+				}
+				m.Email = tfconv.StringSliceToListPreserveNull(types.ListNull(types.StringType), emails)
+			}
+			if b, ok := data["multi_alerts"].(bool); ok {
+				m.MultiAlerts = types.BoolValue(b)
+			}
+			return m
+		},
+	}
+}
+
+func aiAgentSpec() integrationSpec {
+	return integrationSpec{
+		attr:       "ai_agent_template",
+		actionType: aiAgentActionTypeID,
+		schema: schema.SingleNestedAttribute{
+			Optional:    true,
+			Description: "Run an AI agent on the alert. Set exactly one of `custom_agent_id` or `core_agent_id`.",
+			Validators:  []validator.Object{tfvalidate.ExactlyOneChildSet("custom_agent_id", "core_agent_id")},
+			Attributes: map[string]schema.Attribute{
+				"custom_agent_id": schema.StringAttribute{Optional: true, Description: "UUID of a custom agent."},
+				"core_agent_id":   schema.StringAttribute{Optional: true, Description: "ID of a core agent."},
+			},
+		},
+		encode: func(v any) (map[string]interface{}, *string) {
+			m := v.(*aiAgentModel)
+			data := map[string]interface{}{}
+			setOptional(data, "custom_agent_id", m.CustomAgentID)
+			setOptional(data, "core_agent_id", m.CoreAgentID)
+			return data, nil
+		},
+		decode: func(data map[string]interface{}, _ *string) any {
+			return &aiAgentModel{CustomAgentID: dataString(data, "custom_agent_id"), CoreAgentID: dataString(data, "core_agent_id")}
+		},
+	}
+}
+
+func buildIntegrationSpecs() []integrationSpec {
+	var specs []integrationSpec
+	for _, s := range action_templates.ExternalConfigSpecs {
+		specs = append(specs, externalConfigSpec(s.Attr, s.Label, s.ActionType))
+	}
+	return append(specs,
+		externalConfigSpec("azure_devops_template", "Azure DevOps", api_client.AutomationAzureDevopsID),
+		parentSpec("jira_cloud_template", "Jira Cloud", api_client.AutomationJiraID),
+		parentSpec("jira_server_template", "Jira Server", api_client.AutomationJiraServerID),
+		datadogSpec(),
+		remediationSpec(),
+		emailSpec(),
+		aiAgentSpec(),
+	)
+}
+
+func integrationSchema() schema.SingleNestedAttribute {
+	attrs := make(map[string]schema.Attribute, len(integrationSpecs))
+	names := make([]string, 0, len(integrationSpecs))
+	for _, s := range integrationSpecs {
+		attrs[s.attr] = s.schema
+		names = append(names, s.attr)
+	}
+	return schema.SingleNestedAttribute{
+		Optional:    true,
+		Description: "Runs an integration. Set exactly one integration template.",
+		Validators:  []validator.Object{tfvalidate.ExactlyOneChildSet(names...)},
+		Attributes:  attrs,
+	}
+}
+
+func integrationToAPI(m *integrationActionModel) (api_client.WorkflowAction, bool) {
+	v := reflect.ValueOf(m).Elem()
+	t := v.Type()
+	for i := 0; i < v.NumField(); i++ {
+		spec, ok := integrationSpecByAttr[t.Field(i).Tag.Get("tfsdk")]
+		if !ok || v.Field(i).IsNil() {
+			continue
+		}
+		data, ext := spec.encode(v.Field(i).Interface())
+		return api_client.WorkflowAction{
+			Type:       actionTypeIntegr,
+			ActionType: spec.actionType,
+			Params:     map[string]interface{}{"data": data, "external_config_id": ext},
+		}, true
+	}
+	return api_client.WorkflowAction{}, false
+}
+
+func integrationFromAPI(a api_client.WorkflowAction) (*integrationActionModel, error) {
+	for _, spec := range integrationSpecs {
+		if spec.actionType != a.ActionType {
+			continue
+		}
+		data, _ := a.Params["data"].(map[string]interface{})
+		var ext *string
+		if s, ok := a.Params["external_config_id"].(string); ok && s != "" {
+			ext = &s
+		}
+		model := &integrationActionModel{}
+		reflect.ValueOf(model).Elem().FieldByIndex(integrationFieldIndex[spec.attr]).Set(reflect.ValueOf(spec.decode(data, ext)))
+		return model, nil
+	}
+	return nil, fmt.Errorf("integration action type %d is not supported by this provider; manage this workflow in the Orca UI", a.ActionType)
+}
+
+func changeStateSchema() schema.SingleNestedAttribute {
+	return schema.SingleNestedAttribute{
+		Optional:    true,
+		Description: "Changes the state of the alert. Set exactly one of the attributes.",
+		Validators: []validator.Object{tfvalidate.ExactlyOneChildSet(
+			"alert_dismissal_details", "snooze_template", "alert_score_decrease_details",
+			"alert_score_increase_details", "alert_score_specify_details",
+		)},
+		Attributes: map[string]schema.Attribute{
+			"alert_dismissal_details": action_templates.ReasonJustificationSchema("Dismiss the alert.",
+				"The reason these alerts are being dismissed. Optional; empty string is treated as omitted.",
+				"More detailed reasoning as to why these alerts are being dismissed. Optional; empty string is treated as omitted."),
+			"snooze_template": action_templates.SnoozeSchema(),
+			"alert_score_decrease_details": action_templates.ReasonJustificationSchema("Decrease the score of the alert.",
+				"The reason these alerts are having their score decreased. Optional; empty string is treated as omitted.",
+				scoreJustification),
+			"alert_score_increase_details": action_templates.ReasonJustificationSchema("Increase the score of the alert.",
+				"The reason these alerts are having their score increased. Optional; empty string is treated as omitted.",
+				scoreJustification),
+			"alert_score_specify_details": action_templates.ScoreSpecifySchema(scoreJustification),
+		},
+	}
+}
+
+const scoreJustification = "More detailed reasoning as to why these alerts are having their score changed. Optional; empty string is treated as omitted."
+
+func changeState(actionType int32, params map[string]interface{}) api_client.WorkflowAction {
+	return api_client.WorkflowAction{Type: actionTypeChange, ActionType: actionType, Params: params}
+}
+
+func reasonParams(rj action_templates.ReasonJustification, extra map[string]interface{}) map[string]interface{} {
+	params := extra
+	setOptional(params, "reason", rj.Reason)
+	setOptional(params, "justification", rj.Justification)
+	return params
+}
+
+func changeStateToAPI(m *changeStateActionModel) (api_client.WorkflowAction, bool) {
+	switch {
+	case m.Dismissal != nil:
+		return changeState(api_client.AutomationAlertDismissalID, reasonParams(*m.Dismissal, map[string]interface{}{})), true
+	case m.Snooze != nil:
+		rj := action_templates.ReasonJustification{Reason: m.Snooze.Reason, Justification: m.Snooze.Justification}
+		return changeState(api_client.AutomationSnoozeID, reasonParams(rj, map[string]interface{}{"days": m.Snooze.Days.ValueInt64()})), true
+	case m.ScoreDecrease != nil:
+		return changeState(api_client.AutomationAlertScoreChangeID, reasonParams(*m.ScoreDecrease, map[string]interface{}{"decrease_orca_score": 1})), true
+	case m.ScoreIncrease != nil:
+		return changeState(api_client.AutomationAlertScoreChangeID, reasonParams(*m.ScoreIncrease, map[string]interface{}{"increase_orca_score": 1})), true
+	case m.ScoreSpecify != nil:
+		rj := action_templates.ReasonJustification{Reason: m.ScoreSpecify.Reason, Justification: m.ScoreSpecify.Justification}
+		return changeState(api_client.AutomationAlertScoreChangeID, reasonParams(rj, map[string]interface{}{"change_orca_score": m.ScoreSpecify.NewScore.ValueFloat64()})), true
+	}
+	return api_client.WorkflowAction{}, false
+}
+
+func reasonJustification(params map[string]interface{}) action_templates.ReasonJustification {
+	return action_templates.ReasonJustification{Reason: dataString(params, "reason"), Justification: dataString(params, "justification")}
+}
+
+func changeStateFromAPI(a api_client.WorkflowAction) (*changeStateActionModel, error) {
+	switch a.ActionType {
+	case api_client.AutomationAlertDismissalID:
+		rj := reasonJustification(a.Params)
+		return &changeStateActionModel{Dismissal: &rj}, nil
+	case api_client.AutomationSnoozeID:
+		days, _ := a.Params["days"].(float64)
+		return &changeStateActionModel{Snooze: &action_templates.Snooze{
+			Days:          types.Int64Value(int64(days)),
+			Reason:        dataString(a.Params, "reason"),
+			Justification: dataString(a.Params, "justification"),
+		}}, nil
+	case api_client.AutomationAlertScoreChangeID:
+		return scoreChangeFromAPI(a.Params), nil
+	}
+	return nil, fmt.Errorf("change-state action type %d is not supported by this provider; manage this workflow in the Orca UI", a.ActionType)
+}
+
+func scoreChangeFromAPI(params map[string]interface{}) *changeStateActionModel {
+	rj := reasonJustification(params)
+	if _, ok := params["decrease_orca_score"]; ok {
+		return &changeStateActionModel{ScoreDecrease: &rj}
+	}
+	if _, ok := params["increase_orca_score"]; ok {
+		return &changeStateActionModel{ScoreIncrease: &rj}
+	}
+	score, ok := params["change_orca_score"].(float64)
+	newScore := types.Float64Null()
+	if ok {
+		newScore = types.Float64Value(score)
+	}
+	return &changeStateActionModel{ScoreSpecify: &action_templates.ScoreSpecify{NewScore: newScore, Reason: rj.Reason, Justification: rj.Justification}}
+}

@@ -67,6 +67,7 @@ import (
 	"terraform-provider-orcasecurity/orcasecurity/user_access"
 	"terraform-provider-orcasecurity/orcasecurity/user_preferences"
 	"terraform-provider-orcasecurity/orcasecurity/webhook"
+	"terraform-provider-orcasecurity/orcasecurity/workflow"
 	"terraform-provider-orcasecurity/orcasecurity/zscaler"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -308,6 +309,7 @@ func (p *orcasecurityProvider) Resources(_ context.Context) []func() resource.Re
 		terraform_cloud.NewTerraformCloudResource,
 		webhook.NewWebhookResource,
 		zscaler.NewZscalerResource,
+		workflow.NewWorkflowResource,
 		custom_widget.NewCustomWidgetResource,
 		custom_dashboard.NewCustomDashboardResource,
 		discovery_view.NewDiscoveryViewResource,
