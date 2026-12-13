@@ -45,7 +45,7 @@ for dir in $(find examples -name '*.tf' -exec dirname {} \; | sort -u); do
   # Only shift-left and workflow examples; others need cross-directory refs.
   case "$dir" in
   *shift_left*) ;;
-  examples/resources/workflow/* | examples/data-sources/orcasecurity_workflow* | examples/guides/*) ;;
+  examples/resources/workflow/* | examples/data-sources/orcasecurity_workflow* | examples/actions/* | examples/guides/*) ;;
   *) continue ;;
   esac
 

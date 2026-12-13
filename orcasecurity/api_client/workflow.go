@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -200,6 +201,77 @@ func (client *APIClient) SetWorkflowPriority(id string, priority int64) (*Workfl
 		return nil, err
 	}
 	return readData[Workflow](resp)
+}
+
+type ConvertedWorkflow struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type ConvertedAutomation struct {
+	AutomationID string            `json:"automation_id"`
+	Workflow     ConvertedWorkflow `json:"workflow"`
+}
+
+type AutomationConversionFailure struct {
+	AutomationID string          `json:"automation_id"`
+	StatusCode   int             `json:"status_code"`
+	WorkflowID   string          `json:"workflow_id,omitempty"`
+	Error        json.RawMessage `json:"error"`
+}
+
+type ConvertAutomationsResult struct {
+	Converted []ConvertedAutomation         `json:"converted"`
+	Failed    []AutomationConversionFailure `json:"failed"`
+}
+
+// Reason flattens the failure text, which is a plain message or a validation error shaped as a list or a map of lists.
+func (f AutomationConversionFailure) Reason() string {
+	var decoded any
+	if err := json.Unmarshal(f.Error, &decoded); err != nil {
+		return "Unexpected error"
+	}
+	if text := strings.TrimSpace(errorText(decoded)); text != "" {
+		return text
+	}
+	return "Unexpected error"
+}
+
+func errorText(v any) string {
+	switch t := v.(type) {
+	case string:
+		return t
+	case []any:
+		parts := make([]string, 0, len(t))
+		for _, item := range t {
+			parts = append(parts, errorText(item))
+		}
+		return strings.Join(parts, " ")
+	case map[string]any:
+		keys := make([]string, 0, len(t))
+		for key := range t {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		parts := make([]string, 0, len(keys))
+		for _, key := range keys {
+			parts = append(parts, key+": "+errorText(t[key]))
+		}
+		return strings.Join(parts, "; ")
+	}
+	return ""
+}
+
+// Items are converted independently: a failed item does not undo the converted ones, and the request itself succeeds.
+func (client *APIClient) ConvertAutomationsToWorkflows(ids []string) (*ConvertAutomationsResult, error) {
+	payload := struct {
+		AutomationIDs []string `json:"automation_ids"`
+	}{AutomationIDs: ids}
+	resp, err := client.Post(workflowsPath+"/convert_automations", payload)
+	if err != nil {
+		return nil, err
+	}
+	return readData[ConvertAutomationsResult](resp)
 }
 
 func (client *APIClient) DeleteWorkflow(id string) error {

@@ -70,6 +70,7 @@ import (
 	"terraform-provider-orcasecurity/orcasecurity/workflow"
 	"terraform-provider-orcasecurity/orcasecurity/zscaler"
 
+	"github.com/hashicorp/terraform-plugin-framework/action"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
@@ -81,7 +82,8 @@ import (
 
 // Ensure the implementation satisfies the expected interfaces
 var (
-	_ provider.Provider = &orcasecurityProvider{}
+	_ provider.Provider            = &orcasecurityProvider{}
+	_ provider.ProviderWithActions = &orcasecurityProvider{}
 )
 
 const apiEndpointEnvName = "ORCASECURITY_API_ENDPOINT"
@@ -233,8 +235,16 @@ func (p *orcasecurityProvider) Configure(ctx context.Context, req provider.Confi
 
 	resp.ResourceData = client
 	resp.DataSourceData = client
+	resp.ActionData = client
 
 	tflog.Info(ctx, fmt.Sprintf("Using %s as Orca Security API base URL", api_endpoint))
+}
+
+// Actions defines the actions implemented in the provider.
+func (p *orcasecurityProvider) Actions(_ context.Context) []func() action.Action {
+	return []func() action.Action{
+		workflow.NewConvertAutomationsAction,
+	}
 }
 
 // DataSources defines the data sources implemented in the provider.

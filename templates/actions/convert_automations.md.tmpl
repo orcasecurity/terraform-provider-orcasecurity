@@ -1,0 +1,26 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: ""
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+Actions need Terraform 1.14 or later. This action changes nothing in Terraform state: it asks Orca to convert each automation into a workflow and reports the ID and name of every new workflow. The converted automations are disabled, not deleted. To bring the new workflows under Terraform management, follow the [migration guide](../guides/migrate_automation_to_workflow).
+
+Automations are converted independently. If some cannot be converted (for example an automation with no query, in test mode, or without business units), the action fails and lists each of them with the reason, and the automations that could be converted stay converted. Running the action again for an automation that was already converted reports it as "already converted" and creates nothing, so rerun it with only the automations that are left.
+
+## Example Usage
+
+{{tffile "examples/actions/orcasecurity_convert_automations/action.tf"}}
+
+Run it with:
+
+```shell
+terraform apply -invoke=action.orcasecurity_convert_automations.convert -var 'automation_ids=["<automation id>"]'
+```
+
+{{ .SchemaMarkdown | trimspace }}

@@ -3,5 +3,6 @@ data "orcasecurity_workflow" "by_name" {
 }
 
 output "workflow_version" {
-  value = data.orcasecurity_workflow.by_name.version
+  description = "Version of the workflow definition."
+  value       = data.orcasecurity_workflow.by_name.version
 }

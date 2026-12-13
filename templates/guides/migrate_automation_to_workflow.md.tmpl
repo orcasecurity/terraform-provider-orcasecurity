@@ -13,9 +13,19 @@ A workflow is a graph of steps. An automation's trigger query and each of its ac
 
 ## Migrate an existing automation
 
-1. In the Orca UI, use the migration option to convert the automation into a workflow. The automation is disabled, not deleted, and the new workflow carries its trigger, business units and actions. Note the ID of the new workflow.
+1. Convert the automation with the [`orcasecurity_convert_automations`](../actions/convert_automations) action. It needs Terraform 1.14 or later. Declare the action with the IDs of the automations to convert (for an `orcasecurity_automation_v2` resource, that is its `id`):
 
-2. Import the workflow and let Terraform write its configuration. Put the import block in an empty directory that has no `orcasecurity_workflow` resource with that name:
+{{tffile "examples/actions/orcasecurity_convert_automations/action.tf"}}
+
+   Then invoke it:
+
+   ```shell
+   terraform apply -invoke=action.orcasecurity_convert_automations.convert -var 'automation_ids=["<automation id>"]'
+   ```
+
+   For each automation the action reports the ID and name of the new workflow. The automation is disabled, not deleted, and the new workflow carries its trigger, business units and actions. If an automation cannot be converted, the action fails and lists the reason for each one; the others stay converted. Running it again for an automation that was already converted reports "already converted" and creates nothing. Alternatively, use the migration option in the Orca UI to convert the automation and note the ID of the new workflow.
+
+2. Import the workflow and let Terraform write its configuration. Put the import block in an empty directory that has no `orcasecurity_workflow` resource with that name, and add one import block per new workflow:
 
 {{tffile "examples/guides/migrate_automation_to_workflow/import_block/import.tf"}}
 
@@ -32,13 +42,13 @@ A workflow is a graph of steps. An automation's trigger query and each of its ac
    terraform plan
    ```
 
-4. Stop managing the old automation without deleting it. Remove its `orcasecurity_automation_v2` resource block from the configuration and add a `removed` block, so Terraform forgets the automation but leaves it (disabled) in Orca:
+4. Stop managing the old automation without deleting it. Remove its `orcasecurity_automation_v2` resource block and the `action` block from the configuration, and add a `removed` block, so Terraform forgets the automation but leaves it (disabled) in Orca:
 
 {{tffile "examples/guides/migrate_automation_to_workflow/removed_block/removed.tf"}}
 
 5. Run `terraform plan`. It must report no changes to the workflow and only the removal of the automation from state. Apply it, and a final `terraform plan` reports no changes.
 
-If you prefer to write the workflow yourself instead of converting in the Orca UI, create it with the configuration below and delete the automation when you are ready to switch over. Two enabled rules that match the same alerts both run.
+If you prefer to write the workflow yourself instead of converting it, create it with the configuration below and delete the automation when you are ready to switch over. Two enabled rules that match the same alerts both run.
 
 ## How automation settings map to workflow settings
 

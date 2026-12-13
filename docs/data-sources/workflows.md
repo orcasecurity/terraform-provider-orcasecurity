@@ -19,7 +19,8 @@ data "orcasecurity_workflows" "chat_and_tickets" {
 }
 
 output "workflow_names" {
-  value = [for w in data.orcasecurity_workflows.chat_and_tickets.workflows : w.name]
+  description = "Names of the matching workflows, in evaluation order."
+  value       = [for w in data.orcasecurity_workflows.chat_and_tickets.workflows : w.name]
 }
 ```
 

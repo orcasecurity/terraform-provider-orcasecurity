@@ -1,6 +1,6 @@
 variable "workflow_id" {
   type        = string
-  description = "ID of the workflow created by the migration in the Orca UI."
+  description = "ID of the workflow reported by the convert action or shown in the Orca UI."
 }
 
 import {

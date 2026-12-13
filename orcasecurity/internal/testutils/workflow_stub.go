@@ -18,6 +18,7 @@ type WorkflowStub struct {
 	mu        sync.Mutex
 	workflows []map[string]any
 	next      int
+	converted map[string]string
 	Requests  []WorkflowRequest
 }
 
@@ -100,6 +101,8 @@ func (s *WorkflowStub) handle(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case id == "" && r.Method == http.MethodGet:
 		s.list(w, r)
+	case id == "convert_automations" && r.Method == http.MethodPost:
+		s.convertAutomations(w, body)
 	case id == "" && r.Method == http.MethodPost:
 		s.create(w, body)
 	case sub == "priority" && r.Method == http.MethodPut:
@@ -324,4 +327,36 @@ func SampleSteps() []any {
 		}},
 		map[string]any{"id": "end", "action": map[string]any{"type": "end"}},
 	}
+}
+
+// ConvertibleAutomationPrefix marks automation IDs the stub can convert; any other ID is reported as not found,
+// and an ID already converted is reported as a conflict.
+const ConvertibleAutomationPrefix = "11111111-1111-4111-8111-"
+
+func (s *WorkflowStub) convertAutomations(w http.ResponseWriter, body map[string]any) {
+	ids, _ := body["automation_ids"].([]any)
+	if len(ids) == 0 || len(ids) > 100 {
+		reply(w, http.StatusBadRequest, map[string]any{"automation_ids": []string{"Expected between 1 and 100 items."}})
+		return
+	}
+	if s.converted == nil {
+		s.converted = map[string]string{}
+	}
+	converted, failed := []any{}, []any{}
+	for _, raw := range ids {
+		id, _ := raw.(string)
+		switch workflowID, done := s.converted[id]; {
+		case done:
+			failed = append(failed, map[string]any{"automation_id": id, "status_code": 409, "workflow_id": workflowID,
+				"error": "Automation is already converted to workflow " + workflowID})
+		case !strings.HasPrefix(id, ConvertibleAutomationPrefix):
+			failed = append(failed, map[string]any{"automation_id": id, "status_code": 404, "error": "Automation is not found"})
+		default:
+			wf := s.insert(map[string]any{"name": "Converted " + id[len(id)-4:], "definition": map[string]any{"start": "end",
+				"steps": []any{map[string]any{"id": "end", "action": map[string]any{"type": "end"}}}}})
+			s.converted[id] = wf["id"].(string)
+			converted = append(converted, map[string]any{"automation_id": id, "workflow": wf})
+		}
+	}
+	reply(w, http.StatusOK, map[string]any{"status": "success", "data": map[string]any{"converted": converted, "failed": failed}})
 }
