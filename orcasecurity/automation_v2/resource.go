@@ -321,8 +321,12 @@ func (r *automationV2Resource) Schema(_ context.Context, req resource.SchemaRequ
 				},
 			},
 			"description": schema.StringAttribute{
-				Description: "Automation description.",
+				Description: "Automation description. When omitted, the value held by the server is kept (for example one set in the Orca UI); set it to an empty string to clear it.",
 				Optional:    true,
+				Computed:    true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"status": schema.StringAttribute{
 				Description: "Automation status. Valid values: 'enabled', 'disabled'.",
@@ -1029,7 +1033,7 @@ func (r *automationV2Resource) Create(ctx context.Context, req resource.CreateRe
 	createReq := api_client.AutomationV2{
 		Name:          plan.Name.ValueString(),
 		BusinessUnits: businessUnits,
-		Description:   plan.Description.ValueString(),
+		Description:   descriptionForRequest(plan.Description),
 		Status:        status,
 		Filter:        filter,
 		Actions:       actions,
@@ -1059,6 +1063,7 @@ func (r *automationV2Resource) Create(ctx context.Context, req resource.CreateRe
 
 	plan.ID = types.StringValue(instance.ID)
 	plan.OrganizationID = types.StringValue(instance.OrganizationID)
+	plan.Description = settleDescription(plan.Description, instance.Description)
 	plan.ApplyOnExisting = types.BoolValue(applyOnExisting)
 
 	normalizedStatus := instance.Status
@@ -1119,7 +1124,7 @@ func (r *automationV2Resource) Read(ctx context.Context, req resource.ReadReques
 
 	state.ID = types.StringValue(instance.ID)
 	state.Name = types.StringValue(instance.Name)
-	state.Description = types.StringValue(instance.Description)
+	state.Description = types.StringValue(descriptionText(instance.Description))
 	state.OrganizationID = types.StringValue(instance.OrganizationID)
 
 	normalizedStatus := instance.Status
@@ -1214,7 +1219,7 @@ func (r *automationV2Resource) Update(ctx context.Context, req resource.UpdateRe
 	updateReq := api_client.AutomationV2{
 		Name:          plan.Name.ValueString(),
 		BusinessUnits: businessUnits,
-		Description:   plan.Description.ValueString(),
+		Description:   descriptionForRequest(plan.Description),
 		Status:        status,
 		Filter:        filter,
 		Actions:       actions,
@@ -1261,6 +1266,7 @@ func (r *automationV2Resource) Update(ctx context.Context, req resource.UpdateRe
 	// Refresh computed fields from the API response to prevent perpetual diffs
 	plan.ID = types.StringValue(updatedInstance.ID)
 	plan.OrganizationID = types.StringValue(updatedInstance.OrganizationID)
+	plan.Description = settleDescription(plan.Description, updatedInstance.Description)
 
 	// Normalize status field (API returns "success" for enabled automations)
 	normalizedStatus := updatedInstance.Status
@@ -1294,4 +1300,26 @@ func (r *automationV2Resource) Delete(ctx context.Context, req resource.DeleteRe
 		)
 		return
 	}
+}
+
+func descriptionForRequest(v types.String) *string {
+	if v.IsNull() || v.IsUnknown() {
+		return nil
+	}
+	s := v.ValueString()
+	return &s
+}
+
+func descriptionText(server *string) string {
+	if server == nil {
+		return ""
+	}
+	return *server
+}
+
+func settleDescription(planned types.String, server *string) types.String {
+	if planned.IsUnknown() || planned.IsNull() {
+		return types.StringValue(descriptionText(server))
+	}
+	return planned
 }

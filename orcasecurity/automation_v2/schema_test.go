@@ -96,3 +96,39 @@ func TestNormalizeEndTime(t *testing.T) {
 		})
 	}
 }
+
+func TestDescriptionSchemaIsOptionalComputedWithStateForUnknown(t *testing.T) {
+	r := &automationV2Resource{}
+	resp := &resource.SchemaResponse{}
+	r.Schema(context.Background(), resource.SchemaRequest{}, resp)
+
+	attr, ok := resp.Schema.Attributes["description"].(schema.StringAttribute)
+	if !ok {
+		t.Fatalf("description is not a StringAttribute")
+	}
+	if !attr.Optional || !attr.Computed {
+		t.Errorf("description must be Optional+Computed, got optional=%v computed=%v", attr.Optional, attr.Computed)
+	}
+	if len(attr.PlanModifiers) != 1 {
+		t.Errorf("description must carry exactly UseStateForUnknown, got %d plan modifiers", len(attr.PlanModifiers))
+	}
+}
+
+func TestDescriptionRequestAndSettle(t *testing.T) {
+	if descriptionForRequest(types.StringNull()) != nil || descriptionForRequest(types.StringUnknown()) != nil {
+		t.Error("null/unknown description must not be sent")
+	}
+	if p := descriptionForRequest(types.StringValue("")); p == nil || *p != "" {
+		t.Error("empty description must be sent as an explicit empty string")
+	}
+	if got := settleDescription(types.StringUnknown(), nil); got.ValueString() != "" || got.IsNull() {
+		t.Errorf("unknown + empty server value must settle to known empty, got %v", got)
+	}
+	server := "from server"
+	if got := settleDescription(types.StringUnknown(), &server); got.ValueString() != server {
+		t.Errorf("unknown must settle to server value, got %v", got)
+	}
+	if got := settleDescription(types.StringValue("planned"), &server); got.ValueString() != "planned" {
+		t.Errorf("a planned value must be kept, got %v", got)
+	}
+}
