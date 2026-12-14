@@ -2,12 +2,6 @@
 
 Release notes for 0.0.63 and later are on [GitHub Releases](https://github.com/orcasecurity/terraform-provider-orcasecurity/releases). This file keeps the notes for earlier releases.
 
-## Unreleased
-
-### Breaking changes
-
-* WASP-2122: `orcasecurity_automation_v2` `email_template` now rejects empty `email`, `asset_tag_keys` and `custom_tag_keys` lists at plan time. Omit the attribute instead of setting `[]`; at least one non-empty recipient mode is still required.
-
 ## 0.0.62 (October 7, 2026)
 
 ### Changes
