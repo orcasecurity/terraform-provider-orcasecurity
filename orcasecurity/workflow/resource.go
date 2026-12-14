@@ -134,7 +134,6 @@ func modelFromAPI(w *api_client.Workflow, prior *workflowModel) (workflowModel, 
 	diags.Append(stepDiags...)
 	model.Steps = steps
 
-	keepPriorEmptyStrings(reflect.ValueOf(&model), reflect.ValueOf(prior))
 	return model, diags
 }
 

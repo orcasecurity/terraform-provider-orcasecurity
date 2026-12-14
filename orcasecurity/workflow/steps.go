@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"terraform-provider-orcasecurity/orcasecurity/action_templates"
 	"terraform-provider-orcasecurity/orcasecurity/api_client"
 	"terraform-provider-orcasecurity/orcasecurity/integrations_common"
 	"terraform-provider-orcasecurity/orcasecurity/tfconv"
@@ -143,13 +144,13 @@ func definitionChanged(plan, state *workflowModel) (bool, error) {
 
 func stepsFromAPI(ctx context.Context, steps []api_client.WorkflowStep, prior []stepModel) ([]stepModel, diag.Diagnostics) {
 	var diags diag.Diagnostics
+	priorByID := make(map[string]*stepModel, len(prior))
+	for i := range prior {
+		priorByID[prior[i].ID.ValueString()] = &prior[i]
+	}
 	out := make([]stepModel, 0, len(steps))
-	for i, s := range steps {
-		var priorStep *stepModel
-		if i < len(prior) && prior[i].ID.ValueString() == s.ID {
-			priorStep = &prior[i]
-		}
-		model, err := stepFromAPI(s, priorStep)
+	for _, s := range steps {
+		model, err := stepFromAPI(s, priorByID[s.ID])
 		if err != nil {
 			diags.AddError("Unsupported workflow step", fmt.Sprintf("Step %q: %s", s.ID, err))
 			continue
@@ -189,6 +190,9 @@ func stepFromAPI(s api_client.WorkflowStep, prior *stepModel) (stepModel, error)
 	default:
 		err = fmt.Errorf("step type %q is not supported by this provider; manage this workflow in the Orca UI", s.Action.Type)
 	}
+	if err == nil && prior != nil {
+		keepStepEmptyStrings(&model, prior)
+	}
 	return model, err
 }
 
@@ -210,35 +214,59 @@ func conditionFromAPI(a api_client.WorkflowAction, prior *stepModel) (*condition
 	}, nil
 }
 
-var stringValueType = reflect.TypeOf(types.String{})
-
-func keepPriorEmptyStrings(dst, prior reflect.Value) {
-	switch dst.Kind() {
-	case reflect.Pointer:
-		if !dst.IsNil() && !prior.IsNil() {
-			keepPriorEmptyStrings(dst.Elem(), prior.Elem())
-		}
-	case reflect.Slice:
-		for i := 0; i < dst.Len() && i < prior.Len(); i++ {
-			keepPriorEmptyStrings(dst.Index(i), prior.Index(i))
-		}
-	case reflect.Struct:
-		keepPriorEmptyStringsInStruct(dst, prior)
+func keepEmpty(dst *types.String, prior types.String) {
+	if dst.IsNull() && tfconv.Known(prior) && prior.ValueString() == "" {
+		*dst = prior
 	}
 }
 
-func keepPriorEmptyStringsInStruct(dst, prior reflect.Value) {
-	if dst.Type() == stringValueType {
-		current, old := dst.Interface().(types.String), prior.Interface().(types.String)
-		if current.IsNull() && !old.IsNull() && !old.IsUnknown() && old.ValueString() == "" {
-			dst.Set(prior)
+func keepStepEmptyStrings(dst, prior *stepModel) {
+	keepEmpty(&dst.Name, prior.Name)
+	keepEmpty(&dst.Next, prior.Next)
+	if dst.IntegrationAction != nil && prior.IntegrationAction != nil {
+		for _, c := range integrationCodecs {
+			c.keepEmpty(dst.IntegrationAction, prior.IntegrationAction)
 		}
-		return
 	}
-	if !strings.HasPrefix(dst.Type().PkgPath(), "terraform-provider-orcasecurity") {
-		return
+	if dst.ChangeStateAction != nil && prior.ChangeStateAction != nil {
+		keepChangeStateEmptyStrings(dst.ChangeStateAction, prior.ChangeStateAction)
 	}
-	for i := 0; i < dst.NumField(); i++ {
-		keepPriorEmptyStrings(dst.Field(i), prior.Field(i))
+	if dst.Switch != nil && prior.Switch != nil {
+		for i := 0; i < len(dst.Switch.Cases) && i < len(prior.Switch.Cases); i++ {
+			keepEmpty(&dst.Switch.Cases[i].Name, prior.Switch.Cases[i].Name)
+		}
+	}
+	if dst.LlmCondition != nil && prior.LlmCondition != nil {
+		priorByName := make(map[string]types.String, len(prior.LlmCondition.Options))
+		for _, o := range prior.LlmCondition.Options {
+			priorByName[o.Name.ValueString()] = o.Description
+		}
+		for i := range dst.LlmCondition.Options {
+			if description, ok := priorByName[dst.LlmCondition.Options[i].Name.ValueString()]; ok {
+				keepEmpty(&dst.LlmCondition.Options[i].Description, description)
+			}
+		}
+	}
+}
+
+func keepReasonEmptyStrings(dstReason, dstJustification *types.String, priorReason, priorJustification types.String) {
+	keepEmpty(dstReason, priorReason)
+	keepEmpty(dstJustification, priorJustification)
+}
+
+func keepChangeStateEmptyStrings(dst, prior *changeStateActionModel) {
+	for _, pair := range [][2]*action_templates.ReasonJustification{{dst.Dismissal, prior.Dismissal}, {dst.ScoreDecrease, prior.ScoreDecrease}, {dst.ScoreIncrease, prior.ScoreIncrease}} {
+		if pair[0] != nil && pair[1] != nil {
+			keepReasonEmptyStrings(&pair[0].Reason, &pair[0].Justification, pair[1].Reason, pair[1].Justification)
+		}
+	}
+	if dst.Snooze != nil && prior.Snooze != nil {
+		keepReasonEmptyStrings(&dst.Snooze.Reason, &dst.Snooze.Justification, prior.Snooze.Reason, prior.Snooze.Justification)
+	}
+	if dst.ScoreSpecify != nil && prior.ScoreSpecify != nil {
+		keepReasonEmptyStrings(&dst.ScoreSpecify.Reason, &dst.ScoreSpecify.Justification, prior.ScoreSpecify.Reason, prior.ScoreSpecify.Justification)
+	}
+	if dst.ChangeStatus != nil && prior.ChangeStatus != nil {
+		keepReasonEmptyStrings(&dst.ChangeStatus.Reason, &dst.ChangeStatus.Justification, prior.ChangeStatus.Reason, prior.ChangeStatus.Justification)
 	}
 }

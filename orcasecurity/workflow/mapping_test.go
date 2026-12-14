@@ -103,24 +103,36 @@ func TestEmptyStringsSurviveRefresh(t *testing.T) {
 	prior := []stepModel{{ID: str("d"), Name: str(""), Next: str("end"), ChangeStateAction: &changeStateActionModel{
 		Dismissal: &action_templates.ReasonJustification{Reason: str(""), Justification: str("")},
 	}}, {ID: str("end"), End: &endModel{}}}
-	got := roundTrip(t, prior)
-	keepPriorEmptyStrings(reflect.ValueOf(&got), reflect.ValueOf(&prior))
+	def, err := definitionToAPI(&workflowModel{Start: str("d"), Steps: prior})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, diags := stepsFromAPI(context.Background(), def.Steps, prior)
+	if diags.HasError() {
+		t.Fatal(diags)
+	}
 	if !reflect.DeepEqual(got, prior) {
 		t.Errorf("empty strings must be kept from prior state:\n got %+v\nwant %+v", got, prior)
 	}
 }
 
-func TestEveryIntegrationSpecRoundTrips(t *testing.T) {
-	for _, spec := range integrationSpecs {
-		t.Run(spec.attr, func(t *testing.T) {
+func TestEveryIntegrationFieldHasACodecThatRoundTrips(t *testing.T) {
+	typ := reflect.TypeOf(integrationActionModel{})
+	if typ.NumField() != len(integrationCodecs) {
+		t.Fatalf("%d integration fields but %d codecs", typ.NumField(), len(integrationCodecs))
+	}
+	for i := 0; i < typ.NumField(); i++ {
+		attr := typ.Field(i).Tag.Get("tfsdk")
+		t.Run(attr, func(t *testing.T) {
+			codec := codecByAttr(t, attr)
 			model := &integrationActionModel{}
-			field := reflect.ValueOf(model).Elem().FieldByIndex(integrationFieldIndex[spec.attr])
+			field := reflect.ValueOf(model).Elem().Field(i)
 			field.Set(sampleValue(field.Type()))
-			if spec.attr == "remediation_template" {
+			if attr == "remediation_template" {
 				model.RemediationTemplate.RemediationAction = types.StringNull()
 			}
 			action, ok := integrationToAPI(model)
-			if !ok || action.ActionType != spec.actionType || action.Type != "integration_action" {
+			if !ok || action.ActionType != codec.actionType() || action.Type != "integration_action" {
 				t.Fatalf("unexpected action: %+v ok=%v", action, ok)
 			}
 			wire, _ := json.Marshal(action)
@@ -208,7 +220,7 @@ func TestRemediationDecodeNormalisesPayloadShapes(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			got := remediationSpec().decode(c.data, nil).(*remediationModel)
+			got := remediationCodec().decode(c.data, nil)
 			if !got.RemediationAction.Equal(c.single) || !got.RemediationActions.Equal(c.pairs) {
 				t.Errorf("got %+v, want single=%v pairs=%v", got, c.single, c.pairs)
 			}
@@ -228,5 +240,86 @@ func TestRemediationSingleActionRoundTrips(t *testing.T) {
 	back, err := integrationFromAPI(decoded)
 	if err != nil || !reflect.DeepEqual(back, model) {
 		t.Errorf("round trip mismatch: err=%v\n got %+v\nwant %+v", err, back, model)
+	}
+}
+
+func TestEmptyStringsFollowStepIDsWhenTheAPIReordersSteps(t *testing.T) {
+	prior := []stepModel{
+		{ID: str("a"), Name: str(""), Next: str("b"), ChangeStateAction: &changeStateActionModel{
+			Dismissal: &action_templates.ReasonJustification{Reason: str(""), Justification: types.StringNull()},
+		}},
+		{ID: str("b"), Name: types.StringNull(), Next: str("end"), ChangeStateAction: &changeStateActionModel{
+			Dismissal: &action_templates.ReasonJustification{Reason: types.StringNull(), Justification: str("")},
+		}},
+		{ID: str("end"), End: &endModel{}},
+	}
+	def, err := definitionToAPI(&workflowModel{Start: str("a"), Steps: prior})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reordered := []api_client.WorkflowStep{def.Steps[2], def.Steps[1], def.Steps[0]}
+	got, diags := stepsFromAPI(context.Background(), reordered, prior)
+	if diags.HasError() {
+		t.Fatal(diags)
+	}
+	want := []stepModel{prior[2], prior[1], prior[0]}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("empty strings must follow the step id, not the position:\n got %+v\nwant %+v", got, want)
+	}
+}
+
+func TestConditionQueryFollowsStepIDWhenTheAPIReordersSteps(t *testing.T) {
+	spaced := `{"type": "object_set", "models": ["Alert"]}`
+	prior := []stepModel{
+		{ID: str("end"), End: &endModel{}},
+		{ID: str("branch"), Condition: &conditionModel{
+			Case:    &conditionCaseModel{Query: jsontypes.NewNormalizedValue(spaced), Next: str("end")},
+			Default: str("end"),
+		}},
+	}
+	def, err := definitionToAPI(&workflowModel{Start: str("branch"), Steps: prior})
+	if err != nil {
+		t.Fatal(err)
+	}
+	def.Steps[1].Action.Cases[0].Query = json.RawMessage(spaced)
+	got, diags := stepsFromAPI(context.Background(), []api_client.WorkflowStep{def.Steps[1], def.Steps[0]}, prior)
+	if diags.HasError() {
+		t.Fatal(diags)
+	}
+	if got[0].Condition.Case.Query.ValueString() != spaced {
+		t.Errorf("a step matched by id must keep the API query text instead of canonicalising it: %s", got[0].Condition.Case.Query.ValueString())
+	}
+}
+
+func TestEmptyStringsInsideStepTypesSurviveRefresh(t *testing.T) {
+	prior := []stepModel{
+		{ID: str("dd"), Next: str("agent"), IntegrationAction: &integrationActionModel{
+			DatadogTemplate: &action_templates.Datadog{ExternalConfigID: str("cfg"), Type: str("")},
+		}},
+		{ID: str("agent"), Next: str("ask"), IntegrationAction: &integrationActionModel{
+			AiAgentTemplate: &aiAgentModel{CustomAgentID: str("x"), CoreAgentID: str("")},
+		}},
+		{ID: str("ask"), LlmCondition: &llmConditionModel{Prompt: str("p"), Default: str("end"), Options: []llmOptionModel{
+			{Name: str("yes"), Description: str(""), Next: str("end")},
+			{Name: str("no"), Description: types.StringNull(), Next: str("end")},
+		}}},
+		{ID: str("end"), End: &endModel{}},
+	}
+	def, err := definitionToAPI(&workflowModel{Start: str("dd"), Steps: prior})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, _ := json.Marshal(def)
+	var decoded api_client.WorkflowDefinition
+	_ = json.Unmarshal(wire, &decoded)
+	decoded.Steps[2].Action.Options[0], decoded.Steps[2].Action.Options[1] = decoded.Steps[2].Action.Options[1], decoded.Steps[2].Action.Options[0]
+	got, diags := stepsFromAPI(context.Background(), decoded.Steps, prior)
+	if diags.HasError() {
+		t.Fatal(diags)
+	}
+	want := append([]stepModel(nil), prior...)
+	want[2] = stepModel{ID: str("ask"), Next: types.StringNull(), LlmCondition: &llmConditionModel{Prompt: str("p"), Default: str("end"), Options: []llmOptionModel{prior[2].LlmCondition.Options[1], prior[2].LlmCondition.Options[0]}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("empty strings inside step types must be kept:\n got %+v\nwant %+v", got, want)
 	}
 }

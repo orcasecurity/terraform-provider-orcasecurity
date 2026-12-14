@@ -24,8 +24,8 @@ func TestWorkflowIntegrationsMatchTheUICatalog(t *testing.T) {
 		"slack_template": 2, "ai_agent_template": 42, "remediation_template": 20, "lambda_template": 43,
 	}
 	got := map[string]int32{}
-	for _, spec := range integrationSpecs {
-		got[spec.attr] = spec.actionType
+	for _, c := range integrationCodecs {
+		got[c.attr()] = c.actionType()
 	}
 	if !reflect.DeepEqual(got, catalog) {
 		var extra, missing []string
@@ -54,8 +54,7 @@ func TestWorkflowReadsActionType25AsSecurityLake(t *testing.T) {
 
 func TestServiceNowStepsSendTheirIncidentType(t *testing.T) {
 	for attr, want := range map[string]string{"servicenow_incidents_template": "ITSM", "servicenow_si_incidents_template": "SIR"} {
-		spec := integrationSpecByAttr[attr]
-		data, _ := spec.encode(&action_templates.ExternalConfig{ExternalConfigID: types.StringValue("cfg")})
+		data, _, _ := codecByAttr(t, attr).toAPI(externalConfigModel(attr, &action_templates.ExternalConfig{ExternalConfigID: types.StringValue("cfg")}))
 		if data["type"] != want {
 			t.Errorf("%s data = %v, want type %s", attr, data, want)
 		}
@@ -80,4 +79,21 @@ func TestSiemTokenIsPartOfTheDefinition(t *testing.T) {
 	if err != nil || !changed {
 		t.Errorf("a siem_token change must count as a definition change: %v %v", changed, err)
 	}
+}
+
+func codecByAttr(t *testing.T, attr string) integrationCodec {
+	t.Helper()
+	for _, c := range integrationCodecs {
+		if c.attr() == attr {
+			return c
+		}
+	}
+	t.Fatalf("no integration codec for %s", attr)
+	return nil
+}
+
+func externalConfigModel(attr string, v *action_templates.ExternalConfig) *integrationActionModel {
+	m := &integrationActionModel{}
+	*externalConfigFields[attr](m) = v
+	return m
 }

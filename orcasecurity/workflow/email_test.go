@@ -24,7 +24,7 @@ func TestEmailRecipientsRoundTripKeepsNullAndSet(t *testing.T) {
 			if err := json.Unmarshal(wire, &back); err != nil {
 				t.Fatal(err)
 			}
-			got := decodeEmail(back, ext).(*emailModel).Email
+			got := decodeEmail(back, ext).Email
 			if !got.Equal(email) {
 				t.Errorf("email = %s, want %s (wire %s)", got, email, wire)
 			}
@@ -33,7 +33,7 @@ func TestEmailRecipientsRoundTripKeepsNullAndSet(t *testing.T) {
 }
 
 func TestEmailDecodeNormalisesEmptyListsToNull(t *testing.T) {
-	got := decodeEmail(map[string]interface{}{"email": []interface{}{}, "asset_tag_keys": []interface{}{"env"}, "custom_tag_keys": []interface{}{}}, nil).(*emailModel)
+	got := decodeEmail(map[string]interface{}{"email": []interface{}{}, "asset_tag_keys": []interface{}{"env"}, "custom_tag_keys": []interface{}{}}, nil)
 	if !got.Email.IsNull() || !got.CustomTagKeys.IsNull() || got.AssetTagKeys.IsNull() {
 		t.Errorf("got %+v", got)
 	}
@@ -44,7 +44,7 @@ func TestEmailRecipientsAreStableAcrossDefinitionComparison(t *testing.T) {
 	build := func(m *emailModel) *workflowModel {
 		return &workflowModel{Start: str("mail"), Steps: []stepModel{{ID: str("mail"), IntegrationAction: &integrationActionModel{EmailTemplate: m}}}}
 	}
-	fromAPI := decodeEmail(payload, nil).(*emailModel)
+	fromAPI := decodeEmail(payload, nil)
 	configured := &emailModel{
 		Email:            types.ListValueMust(types.StringType, []attr.Value{str("b@example.com"), str("A@example.com"), str("b@example.com")}),
 		AssetTagKeys:     types.ListValueMust(types.StringType, nil),

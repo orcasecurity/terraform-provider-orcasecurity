@@ -3,7 +3,6 @@ package workflow
 import (
 	"context"
 	"fmt"
-	"reflect"
 	"terraform-provider-orcasecurity/orcasecurity/action_templates"
 	"terraform-provider-orcasecurity/orcasecurity/api_client"
 	"terraform-provider-orcasecurity/orcasecurity/tfconv"
@@ -24,39 +23,87 @@ const (
 	actionTypeChange    = "change_state_action"
 )
 
-type integrationSpec struct {
-	attr       string
-	actionType int32
-	schema     schema.SingleNestedAttribute
-	encode     func(v any) (data map[string]interface{}, externalConfigID *string)
-	decode     func(data map[string]interface{}, externalConfigID *string) any
+type integrationCodec interface {
+	attr() string
+	actionType() int32
+	schema() schema.SingleNestedAttribute
+	toAPI(m *integrationActionModel) (data map[string]interface{}, externalConfigID *string, ok bool)
+	fromAPI(data map[string]interface{}, externalConfigID *string) *integrationActionModel
+	keepEmpty(dst, prior *integrationActionModel)
+}
+
+type integration[T any] struct {
+	name       string
+	id         int32
+	attrSchema schema.SingleNestedAttribute
+	field      func(*integrationActionModel) **T
+	encode     func(*T) (map[string]interface{}, *string)
+	decode     func(map[string]interface{}, *string) *T
+	empty      func(dst, prior *T)
+}
+
+func (c integration[T]) attr() string                         { return c.name }
+func (c integration[T]) actionType() int32                    { return c.id }
+func (c integration[T]) schema() schema.SingleNestedAttribute { return c.attrSchema }
+
+func (c integration[T]) toAPI(m *integrationActionModel) (map[string]interface{}, *string, bool) {
+	v := *c.field(m)
+	if v == nil {
+		return nil, nil, false
+	}
+	data, ext := c.encode(v)
+	return data, ext, true
+}
+
+func (c integration[T]) fromAPI(data map[string]interface{}, ext *string) *integrationActionModel {
+	m := &integrationActionModel{}
+	*c.field(m) = c.decode(data, ext)
+	return m
+}
+
+func (c integration[T]) keepEmpty(dst, prior *integrationActionModel) {
+	d, p := *c.field(dst), *c.field(prior)
+	if d != nil && p != nil {
+		c.empty(d, p)
+	}
 }
 
 var optionalConfigAttrs = map[string]bool{"sumo_logic_template": true, "chronicle_template": true}
 
-var integrationSpecs = buildIntegrationSpecs()
-
-var (
-	integrationSpecByAttr = indexSpecs()
-	integrationFieldIndex = integrationFieldIndexes()
-)
-
-func indexSpecs() map[string]integrationSpec {
-	out := make(map[string]integrationSpec, len(integrationSpecs))
-	for _, s := range integrationSpecs {
-		out[s.attr] = s
-	}
-	return out
+var externalConfigFields = map[string]func(*integrationActionModel) **action_templates.ExternalConfig{
+	"aws_security_hub_template":  func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.AwsSecurityHubTemplate },
+	"aws_security_lake_template": func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.AwsSecurityLakeTemplate },
+	"aws_sns_template":           func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.AwsSnsTemplate },
+	"aws_sqs_template":           func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.AwsSqsTemplate },
+	"azure_devops_template":      func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.AzureDevopsTemplate },
+	"azure_sentinel_template":    func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.AzureSentinelTemplate },
+	"chronicle_template":         func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.ChronicleTemplate },
+	"coralogix_template":         func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.CoralogixTemplate },
+	"cribl_template":             func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.CriblTemplate },
+	"gcp_pub_sub_template":       func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.GcpPubSubTemplate },
+	"lambda_template":            func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.LambdaTemplate },
+	"linear_template":            func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.LinearTemplate },
+	"monday_template":            func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.MondayTemplate },
+	"ms_teams_template":          func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.MsTeamsTemplate },
+	"opsgenie_template":          func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.OpsgenieTemplate },
+	"pager_duty_template":        func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.PagerDutyTemplate },
+	"panther_template":           func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.PantherTemplate },
+	"servicenow_incidents_template": func(m *integrationActionModel) **action_templates.ExternalConfig {
+		return &m.ServiceNowIncidentsTemplate
+	},
+	"servicenow_si_incidents_template": func(m *integrationActionModel) **action_templates.ExternalConfig {
+		return &m.ServiceNowSIIncidentsTemplate
+	},
+	"slack_template":      func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.SlackTemplate },
+	"snowflake_template":  func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.SnowflakeTemplate },
+	"splunk_template":     func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.SplunkTemplate },
+	"sumo_logic_template": func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.SumoLogicTemplate },
+	"tines_template":      func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.TinesTemplate },
+	"torq_template":       func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.TorqTemplate },
+	"webhook_template":    func(m *integrationActionModel) **action_templates.ExternalConfig { return &m.WebhookTemplate },
 }
 
-func integrationFieldIndexes() map[string][]int {
-	out := map[string][]int{}
-	t := reflect.TypeOf(integrationActionModel{})
-	for i := 0; i < t.NumField(); i++ {
-		out[t.Field(i).Tag.Get("tfsdk")] = []int{i}
-	}
-	return out
-}
+var integrationCodecs = buildIntegrationCodecs()
 
 func stringPtr(s types.String) *string {
 	if !tfconv.StringIsSet(s) {
@@ -77,57 +124,70 @@ func setOptional(data map[string]interface{}, key string, value types.String) {
 	}
 }
 
-func externalConfigSpec(attr, label string, actionType int32) integrationSpec {
-	return integrationSpec{
-		attr:       attr,
-		actionType: actionType,
-		schema:     action_templates.ExternalConfigSchema(label, stepSubject, !optionalConfigAttrs[attr]),
-		encode: func(v any) (map[string]interface{}, *string) {
-			return map[string]interface{}{}, stringPtr(v.(*action_templates.ExternalConfig).ExternalConfigID)
+func externalConfigCodec(attr, label string, actionType int32) integration[action_templates.ExternalConfig] {
+	return integration[action_templates.ExternalConfig]{
+		name:       attr,
+		id:         actionType,
+		attrSchema: action_templates.ExternalConfigSchema(label, stepSubject, !optionalConfigAttrs[attr]),
+		field:      externalConfigFields[attr],
+		encode: func(m *action_templates.ExternalConfig) (map[string]interface{}, *string) {
+			return map[string]interface{}{}, stringPtr(m.ExternalConfigID)
 		},
-		decode: func(_ map[string]interface{}, ext *string) any {
+		decode: func(_ map[string]interface{}, ext *string) *action_templates.ExternalConfig {
 			return &action_templates.ExternalConfig{ExternalConfigID: tfconv.StringPtrOrNull(ext)}
+		},
+		empty: func(dst, prior *action_templates.ExternalConfig) {
+			keepEmpty(&dst.ExternalConfigID, prior.ExternalConfigID)
 		},
 	}
 }
 
-func parentSpec(attr, label string, actionType int32) integrationSpec {
-	return integrationSpec{
-		attr:       attr,
-		actionType: actionType,
-		schema:     action_templates.ExternalConfigWithParentSchema(label, stepSubject, "Automatically nest under this parent issue."),
-		encode: func(v any) (map[string]interface{}, *string) {
-			m := v.(*action_templates.ExternalConfigWithParent)
+func parentCodec(attr, label string, actionType int32, field func(*integrationActionModel) **action_templates.ExternalConfigWithParent) integrationCodec {
+	return integration[action_templates.ExternalConfigWithParent]{
+		name:       attr,
+		id:         actionType,
+		attrSchema: action_templates.ExternalConfigWithParentSchema(label, stepSubject, "Automatically nest under this parent issue."),
+		field:      field,
+		encode: func(m *action_templates.ExternalConfigWithParent) (map[string]interface{}, *string) {
 			data := map[string]interface{}{}
 			setOptional(data, "parent_id", m.ParentIssueID)
 			return data, stringPtr(m.ExternalConfigID)
 		},
-		decode: func(data map[string]interface{}, ext *string) any {
+		decode: func(data map[string]interface{}, ext *string) *action_templates.ExternalConfigWithParent {
 			return &action_templates.ExternalConfigWithParent{ExternalConfigID: tfconv.StringPtrOrNull(ext), ParentIssueID: dataString(data, "parent_id")}
 		},
+		empty: func(dst, prior *action_templates.ExternalConfigWithParent) {
+			keepEmpty(&dst.ExternalConfigID, prior.ExternalConfigID)
+			keepEmpty(&dst.ParentIssueID, prior.ParentIssueID)
+		},
 	}
 }
 
-func datadogSpec() integrationSpec {
-	return integrationSpec{
-		attr:       "datadog_template",
-		actionType: api_client.AutomationDatadogID,
-		schema:     action_templates.DatadogSchema(stepSubject, false),
-		encode: func(v any) (map[string]interface{}, *string) {
-			m := v.(*action_templates.Datadog)
+func datadogCodec() integrationCodec {
+	return integration[action_templates.Datadog]{
+		name:       "datadog_template",
+		id:         api_client.AutomationDatadogID,
+		attrSchema: action_templates.DatadogSchema(stepSubject, false),
+		field:      func(m *integrationActionModel) **action_templates.Datadog { return &m.DatadogTemplate },
+		encode: func(m *action_templates.Datadog) (map[string]interface{}, *string) {
 			return map[string]interface{}{"type": m.Type.ValueString()}, stringPtr(m.ExternalConfigID)
 		},
-		decode: func(data map[string]interface{}, ext *string) any {
+		decode: func(data map[string]interface{}, ext *string) *action_templates.Datadog {
 			return &action_templates.Datadog{ExternalConfigID: tfconv.StringPtrOrNull(ext), Type: dataString(data, "type")}
+		},
+		empty: func(dst, prior *action_templates.Datadog) {
+			keepEmpty(&dst.ExternalConfigID, prior.ExternalConfigID)
+			keepEmpty(&dst.Type, prior.Type)
 		},
 	}
 }
 
-func remediationSpec() integrationSpec {
-	return integrationSpec{
-		attr:       "remediation_template",
-		actionType: api_client.AutomationRemediationID,
-		schema: schema.SingleNestedAttribute{
+func remediationCodec() integration[remediationModel] {
+	return integration[remediationModel]{
+		name:  "remediation_template",
+		id:    api_client.AutomationRemediationID,
+		field: func(m *integrationActionModel) **remediationModel { return &m.RemediationTemplate },
+		attrSchema: schema.SingleNestedAttribute{
 			Optional:    true,
 			Description: "Remediation (Auto Remediate) settings. Set either `remediation_action` (one action for every alert) or `remediation_actions` (one action per alert type).",
 			Validators:  []validator.Object{tfvalidate.ExactlyOneChildSet("remediation_action", "remediation_actions")},
@@ -149,8 +209,7 @@ func remediationSpec() integrationSpec {
 				},
 			},
 		},
-		encode: func(v any) (map[string]interface{}, *string) {
-			m := v.(*remediationModel)
+		encode: func(m *remediationModel) (map[string]interface{}, *string) {
 			if tfconv.Known(m.RemediationActions) && !m.RemediationActions.IsNull() {
 				pairs := []interface{}{}
 				for _, e := range m.RemediationActions.Elements() {
@@ -164,7 +223,7 @@ func remediationSpec() integrationSpec {
 			}
 			return map[string]interface{}{"remediation_action": m.RemediationAction.ValueString()}, nil
 		},
-		decode: func(data map[string]interface{}, _ *string) any {
+		decode: func(data map[string]interface{}, _ *string) *remediationModel {
 			m := &remediationModel{RemediationAction: dataString(data, "remediation_action"), RemediationActions: types.ListNull(remediationPairType)}
 			if raw, ok := data["remediation_actions"].([]interface{}); ok && len(raw) > 0 {
 				pairs := make([]attr.Value, 0, len(raw))
@@ -180,16 +239,20 @@ func remediationSpec() integrationSpec {
 			}
 			return m
 		},
+		empty: func(dst, prior *remediationModel) {
+			keepEmpty(&dst.RemediationAction, prior.RemediationAction)
+		},
 	}
 }
 
 var remediationPairType = types.ObjectType{AttrTypes: map[string]attr.Type{"alert_type": types.StringType, "action": types.StringType}}
 
-func emailSpec() integrationSpec {
-	return integrationSpec{
-		attr:       "email_template",
-		actionType: api_client.AutomationEmailID,
-		schema: schema.SingleNestedAttribute{
+func emailCodec() integrationCodec {
+	return integration[emailModel]{
+		name:  "email_template",
+		id:    api_client.AutomationEmailID,
+		field: func(m *integrationActionModel) **emailModel { return &m.EmailTemplate },
+		attrSchema: schema.SingleNestedAttribute{
 			Optional:    true,
 			Description: "Email settings. Provide `email` recipients, `asset_tag_keys` or `custom_tag_keys` recipients, an email template via `external_config_id`, or any combination.",
 			Validators:  []validator.Object{emailTarget{}},
@@ -224,6 +287,9 @@ func emailSpec() integrationSpec {
 		},
 		encode: encodeEmail,
 		decode: decodeEmail,
+		empty: func(dst, prior *emailModel) {
+			keepEmpty(&dst.ExternalConfigID, prior.ExternalConfigID)
+		},
 	}
 }
 
@@ -252,8 +318,7 @@ func (emailTarget) ValidateObject(_ context.Context, req validator.ObjectRequest
 	resp.Diagnostics.AddAttributeError(req.Path, "Missing email target", "Set at least one address in `email`, tag keys in `asset_tag_keys` or `custom_tag_keys`, or an email template through `external_config_id`. An empty list is not enough.")
 }
 
-func encodeEmail(v any) (map[string]interface{}, *string) {
-	m := v.(*emailModel)
+func encodeEmail(m *emailModel) (map[string]interface{}, *string) {
 	data := map[string]interface{}{}
 	for key, tags := range map[string]types.List{"email": m.Email, "asset_tag_keys": m.AssetTagKeys, "custom_tag_keys": m.CustomTagKeys} {
 		if tfconv.Known(tags) && len(tags.Elements()) > 0 {
@@ -266,7 +331,7 @@ func encodeEmail(v any) (map[string]interface{}, *string) {
 	return data, stringPtr(m.ExternalConfigID)
 }
 
-func decodeEmail(data map[string]interface{}, ext *string) any {
+func decodeEmail(data map[string]interface{}, ext *string) *emailModel {
 	m := &emailModel{ExternalConfigID: tfconv.StringPtrOrNull(ext), Email: nonEmptyList(data["email"]), AssetTagKeys: nonEmptyList(data["asset_tag_keys"]), CustomTagKeys: nonEmptyList(data["custom_tag_keys"]), MultiAlerts: types.BoolNull()}
 	if b, ok := data["multi_alerts"].(bool); ok {
 		m.MultiAlerts = types.BoolValue(b)
@@ -301,11 +366,12 @@ func stringsFrom(v any) []string {
 	return out
 }
 
-func aiAgentSpec() integrationSpec {
-	return integrationSpec{
-		attr:       "ai_agent_template",
-		actionType: aiAgentActionTypeID,
-		schema: schema.SingleNestedAttribute{
+func aiAgentCodec() integrationCodec {
+	return integration[aiAgentModel]{
+		name:  "ai_agent_template",
+		id:    aiAgentActionTypeID,
+		field: func(m *integrationActionModel) **aiAgentModel { return &m.AiAgentTemplate },
+		attrSchema: schema.SingleNestedAttribute{
 			Optional:    true,
 			Description: "Run an AI agent on the alert. Set exactly one of `custom_agent_id` or `core_agent_id`.",
 			Validators:  []validator.Object{tfvalidate.ExactlyOneChildSet("custom_agent_id", "core_agent_id")},
@@ -314,56 +380,67 @@ func aiAgentSpec() integrationSpec {
 				"core_agent_id":   schema.StringAttribute{Optional: true, Description: "ID of a core agent."},
 			},
 		},
-		encode: func(v any) (map[string]interface{}, *string) {
-			m := v.(*aiAgentModel)
+		encode: func(m *aiAgentModel) (map[string]interface{}, *string) {
 			data := map[string]interface{}{}
 			setOptional(data, "custom_agent_id", m.CustomAgentID)
 			setOptional(data, "core_agent_id", m.CoreAgentID)
 			return data, nil
 		},
-		decode: func(data map[string]interface{}, _ *string) any {
+		decode: func(data map[string]interface{}, _ *string) *aiAgentModel {
 			return &aiAgentModel{CustomAgentID: dataString(data, "custom_agent_id"), CoreAgentID: dataString(data, "core_agent_id")}
+		},
+		empty: func(dst, prior *aiAgentModel) {
+			keepEmpty(&dst.CustomAgentID, prior.CustomAgentID)
+			keepEmpty(&dst.CoreAgentID, prior.CoreAgentID)
 		},
 	}
 }
 
 var serviceNowTypes = map[string]string{"servicenow_incidents_template": "ITSM", "servicenow_si_incidents_template": "SIR"}
 
-func encodeWithType(incidentType string, inner func(v any) (map[string]interface{}, *string)) func(v any) (map[string]interface{}, *string) {
-	return func(v any) (map[string]interface{}, *string) {
-		data, ext := inner(v)
+func withIncidentType(c integration[action_templates.ExternalConfig], incidentType string) integration[action_templates.ExternalConfig] {
+	inner := c.encode
+	c.encode = func(m *action_templates.ExternalConfig) (map[string]interface{}, *string) {
+		data, ext := inner(m)
 		data["type"] = incidentType
 		return data, ext
 	}
+	return c
 }
 
-func buildIntegrationSpecs() []integrationSpec {
-	var specs []integrationSpec
+func buildIntegrationCodecs() []integrationCodec {
+	var codecs []integrationCodec
 	for _, s := range action_templates.ExternalConfigSpecs {
-		spec := externalConfigSpec(s.Attr, s.Label, s.ActionType)
+		c := externalConfigCodec(s.Attr, s.Label, s.ActionType)
 		if incidentType, ok := serviceNowTypes[s.Attr]; ok {
-			spec.encode = encodeWithType(incidentType, spec.encode)
+			c = withIncidentType(c, incidentType)
 		}
-		specs = append(specs, spec)
+		codecs = append(codecs, c)
 	}
-	return append(specs,
-		externalConfigSpec("lambda_template", "AWS Lambda", api_client.AutomationAwsLambdaID),
-		externalConfigSpec("azure_devops_template", "Azure DevOps", api_client.AutomationAzureDevopsID),
-		parentSpec("jira_cloud_template", "Jira Cloud", api_client.AutomationJiraID),
-		parentSpec("jira_server_template", "Jira Server", api_client.AutomationJiraServerID),
-		datadogSpec(),
-		remediationSpec(),
-		emailSpec(),
-		aiAgentSpec(),
+	return append(codecs,
+		externalConfigCodec("lambda_template", "AWS Lambda", api_client.AutomationAwsLambdaID),
+		externalConfigCodec("azure_devops_template", "Azure DevOps", api_client.AutomationAzureDevopsID),
+		parentCodec("jira_cloud_template", "Jira Cloud", api_client.AutomationJiraID,
+			func(m *integrationActionModel) **action_templates.ExternalConfigWithParent {
+				return &m.JiraCloudTemplate
+			}),
+		parentCodec("jira_server_template", "Jira Server", api_client.AutomationJiraServerID,
+			func(m *integrationActionModel) **action_templates.ExternalConfigWithParent {
+				return &m.JiraServerTemplate
+			}),
+		datadogCodec(),
+		remediationCodec(),
+		emailCodec(),
+		aiAgentCodec(),
 	)
 }
 
 func integrationSchema() schema.SingleNestedAttribute {
-	attrs := make(map[string]schema.Attribute, len(integrationSpecs))
-	names := make([]string, 0, len(integrationSpecs))
-	for _, s := range integrationSpecs {
-		attrs[s.attr] = s.schema
-		names = append(names, s.attr)
+	attrs := make(map[string]schema.Attribute, len(integrationCodecs))
+	names := make([]string, 0, len(integrationCodecs))
+	for _, c := range integrationCodecs {
+		attrs[c.attr()] = c.schema()
+		names = append(names, c.attr())
 	}
 	return schema.SingleNestedAttribute{
 		Optional:    true,
@@ -374,17 +451,14 @@ func integrationSchema() schema.SingleNestedAttribute {
 }
 
 func integrationToAPI(m *integrationActionModel) (api_client.WorkflowAction, bool) {
-	v := reflect.ValueOf(m).Elem()
-	t := v.Type()
-	for i := 0; i < v.NumField(); i++ {
-		spec, ok := integrationSpecByAttr[t.Field(i).Tag.Get("tfsdk")]
-		if !ok || v.Field(i).IsNil() {
+	for _, c := range integrationCodecs {
+		data, ext, ok := c.toAPI(m)
+		if !ok {
 			continue
 		}
-		data, ext := spec.encode(v.Field(i).Interface())
 		return api_client.WorkflowAction{
 			Type:       actionTypeIntegr,
-			ActionType: spec.actionType,
+			ActionType: c.actionType(),
 			Params:     map[string]interface{}{"data": data, "external_config_id": ext},
 		}, true
 	}
@@ -392,8 +466,8 @@ func integrationToAPI(m *integrationActionModel) (api_client.WorkflowAction, boo
 }
 
 func integrationFromAPI(a api_client.WorkflowAction) (*integrationActionModel, error) {
-	for _, spec := range integrationSpecs {
-		if spec.actionType != a.ActionType {
+	for _, c := range integrationCodecs {
+		if c.actionType() != a.ActionType {
 			continue
 		}
 		data, _ := a.Params["data"].(map[string]interface{})
@@ -401,9 +475,7 @@ func integrationFromAPI(a api_client.WorkflowAction) (*integrationActionModel, e
 		if s, ok := a.Params["external_config_id"].(string); ok && s != "" {
 			ext = &s
 		}
-		model := &integrationActionModel{}
-		reflect.ValueOf(model).Elem().FieldByIndex(integrationFieldIndex[spec.attr]).Set(reflect.ValueOf(spec.decode(data, ext)))
-		return model, nil
+		return c.fromAPI(data, ext), nil
 	}
 	return nil, fmt.Errorf("integration action type %d is not supported by this provider; manage this workflow in the Orca UI", a.ActionType)
 }
