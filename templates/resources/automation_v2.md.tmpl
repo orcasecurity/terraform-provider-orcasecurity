@@ -225,9 +225,9 @@ Required:
 
 Optional:
 
-- `asset_tag_keys` (List of String) Asset tag keys whose values are used to derive the email recipients ("email by tag").
-- `custom_tag_keys` (List of String) Custom tag keys whose values are used to derive the email recipients.
-- `email` (List of String) Email addresses to send the alerts to.
+- `asset_tag_keys` (List of String) Asset tag keys whose values are used to derive the email recipients ("email by tag"). Cannot be an empty list; omit it instead.
+- `custom_tag_keys` (List of String) Custom tag keys whose values are used to derive the email recipients. Cannot be an empty list; omit it instead.
+- `email` (List of String) Email addresses to send the alerts to. Cannot be an empty list; omit it instead.
 - `multi_alerts` (Boolean) `true` means multiple alerts will be aggregated into 1 email. `false` means the email recipients will receive 1 email per alert.
 
 <a id="nestedatt--gcp_pub_sub_template"></a>
