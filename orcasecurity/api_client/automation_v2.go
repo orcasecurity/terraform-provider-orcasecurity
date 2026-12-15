@@ -9,7 +9,7 @@ type AutomationV2 struct {
 	ID             string               `json:"id,omitempty"`
 	Name           string               `json:"name"`
 	BusinessUnits  []string             `json:"business_units"`
-	Description    string               `json:"description"`
+	Description    *string              `json:"description,omitempty"`
 	Status         string               `json:"status"`
 	Filter         AutomationV2Filter   `json:"filter"`
 	Actions        []AutomationV2Action `json:"actions"`

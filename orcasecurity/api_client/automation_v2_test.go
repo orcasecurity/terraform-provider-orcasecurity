@@ -148,7 +148,7 @@ func TestAutomationsV2_GetAutomationV2NotFound(t *testing.T) {
 func TestAutomationsV2_CreateAutomationV2(t *testing.T) {
 	expectedRequest := api_client.AutomationV2{
 		Name:        "New Automation",
-		Description: "New Description",
+		Description: stringPtr("New Description"),
 		Status:      "enabled",
 		Filter: api_client.AutomationV2Filter{
 			SonarQuery: api_client.AutomationV2SonarQuery{
@@ -293,7 +293,7 @@ func TestAutomationsV2_UpdateAutomationV2(t *testing.T) {
 	updateRequest := api_client.AutomationV2{
 		ID:          "test-id-123",
 		Name:        "Updated Automation",
-		Description: "Updated Description",
+		Description: stringPtr("Updated Description"),
 		Status:      "disabled",
 		Filter: api_client.AutomationV2Filter{
 			SonarQuery: api_client.AutomationV2SonarQuery{
@@ -407,7 +407,7 @@ func TestAutomationV2_JSONMarshaling(t *testing.T) {
 	automation := api_client.AutomationV2{
 		ID:          "test-id",
 		Name:        "Test Automation",
-		Description: "Test Description",
+		Description: stringPtr("Test Description"),
 		Status:      "enabled",
 		Filter: api_client.AutomationV2Filter{
 			SonarQuery: api_client.AutomationV2SonarQuery{
@@ -699,5 +699,37 @@ func TestAutomationsV2_ListAutomationsV2AbsentTotalItems(t *testing.T) {
 	}
 	if len(automations) != total {
 		t.Fatalf("expected %d automations with absent total_items, got %d", total, len(automations))
+	}
+}
+
+func TestAutomationV2_DescriptionWireShape(t *testing.T) {
+	cases := []struct {
+		name    string
+		desc    *string
+		present bool
+		want    string
+	}{
+		{"omitted is not sent", nil, false, ""},
+		{"empty string is sent to clear", stringPtr(""), true, ""},
+		{"value is sent", stringPtr("x"), true, "x"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			raw, err := json.Marshal(api_client.AutomationV2{Name: "n", Description: c.desc})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]any
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			v, present := got["description"]
+			if present != c.present {
+				t.Fatalf("description present=%v, want %v (%s)", present, c.present, raw)
+			}
+			if present && v != c.want {
+				t.Fatalf("description=%v, want %q", v, c.want)
+			}
+		})
 	}
 }
