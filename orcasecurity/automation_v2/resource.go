@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/resourcevalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -510,6 +511,7 @@ func (r *automationV2Resource) Schema(_ context.Context, req resource.SchemaRequ
 					"email": schema.ListAttribute{
 						ElementType: types.StringType,
 						Optional:    true,
+						Validators:  []validator.List{listvalidator.SizeAtLeast(1)},
 						Description: "Email addresses to send the alerts to.",
 					},
 					"multi_alerts": schema.BoolAttribute{
@@ -519,11 +521,13 @@ func (r *automationV2Resource) Schema(_ context.Context, req resource.SchemaRequ
 					"asset_tag_keys": schema.ListAttribute{
 						ElementType: types.StringType,
 						Optional:    true,
+						Validators:  []validator.List{listvalidator.SizeAtLeast(1)},
 						Description: "Asset tag keys whose values are used to derive the email recipients (\"email by tag\").",
 					},
 					"custom_tag_keys": schema.ListAttribute{
 						ElementType: types.StringType,
 						Optional:    true,
+						Validators:  []validator.List{listvalidator.SizeAtLeast(1)},
 						Description: "Custom tag keys whose values are used to derive the email recipients.",
 					},
 				},
