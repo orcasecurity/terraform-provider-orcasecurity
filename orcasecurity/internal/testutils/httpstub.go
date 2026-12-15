@@ -7,7 +7,9 @@ package testutils
 import (
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"testing"
 
 	"terraform-provider-orcasecurity/orcasecurity/api_client"
 )
@@ -48,4 +50,15 @@ func JSONResponse(req *http.Request, code int, body string) *http.Response {
 		Body:       io.NopCloser(strings.NewReader(body)),
 		Request:    req,
 	}
+}
+
+// StartStubProvider serves h on a local test server and points the provider at
+// it with acceptance-test gating enabled, so resource.Test runs against h.
+func StartStubProvider(t *testing.T, h http.Handler) {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	t.Setenv("TF_ACC", "1")
+	t.Setenv("ORCASECURITY_API_ENDPOINT", srv.URL)
+	t.Setenv("ORCASECURITY_API_TOKEN", "stub-token")
 }

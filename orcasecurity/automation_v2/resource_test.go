@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"terraform-provider-orcasecurity/orcasecurity"
 	"terraform-provider-orcasecurity/orcasecurity/api_client"
+	"terraform-provider-orcasecurity/orcasecurity/internal/acctest"
 	"testing"
 	"time"
 
@@ -672,6 +673,68 @@ resource "orcasecurity_automation_v2" "test" {
 					resource.TestCheckResourceAttr("orcasecurity_automation_v2.test", "end_time", endTime),
 				),
 			},
+		},
+	})
+}
+
+func TestAccAutomationV2Resource_DescriptionOmitted(t *testing.T) {
+	const addr = "orcasecurity_automation_v2.test"
+	config := orcasecurity.TestProviderConfig + `
+resource "orcasecurity_automation_v2" "test" {
+  name   = "tf-acc description omitted"
+  status = "enabled"
+  filter = {
+    sonar_query = jsonencode({
+      models = ["Alert"]
+      type   = "object_set"
+    })
+  }
+  alert_dismissal_details = {
+    reason = "acceptance test"
+  }
+}
+`
+	setDescriptionInUI := func(want string) resource.TestCheckFunc {
+		return func(s *terraform.State) error {
+			rs, ok := s.RootModule().Resources[addr]
+			if !ok {
+				return fmt.Errorf("%s not in state", addr)
+			}
+			client := acctest.APIClient(t)
+			instance, err := client.GetAutomationV2(rs.Primary.ID)
+			if err != nil || instance == nil {
+				return fmt.Errorf("could not read automation %s: %v", rs.Primary.ID, err)
+			}
+			instance.Description = &want
+			_, err = client.UpdateAutomationV2(rs.Primary.ID, *instance)
+			return err
+		}
+	}
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config,
+				Check:  resource.TestCheckResourceAttr(addr, "description", ""),
+			},
+			{Config: config, PlanOnly: true},
+			{
+				Config:                  config,
+				ResourceName:            addr,
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"apply_on_existing"},
+			},
+			{
+				Config: config,
+				Check:  setDescriptionInUI("set outside terraform"),
+			},
+			{
+				Config: config,
+				Check:  resource.TestCheckResourceAttr(addr, "description", "set outside terraform"),
+			},
+			{Config: config, PlanOnly: true},
 		},
 	})
 }
