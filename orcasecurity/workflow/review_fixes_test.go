@@ -60,37 +60,52 @@ func TestEndTimeValidator(t *testing.T) {
 	}
 }
 
-func TestVersionIsUnknownWhenSiemTokenIsUnknown(t *testing.T) {
+func TestVersionPlanFollowsDefinitionChangesOnly(t *testing.T) {
 	ctx := context.Background()
 	var schemaResp resource.SchemaResponse
 	(&workflowResource{}).Schema(ctx, resource.SchemaRequest{}, &schemaResp)
-	model := func(token types.String) workflowModel {
+	model := func(token types.String, query ...string) workflowModel {
+		q := `{"type":"object_set"}`
+		if len(query) > 0 {
+			q = query[0]
+		}
 		return workflowModel{
 			ID: str("w"), Name: str("n"), Description: types.StringNull(), Status: str("enabled"),
 			BusinessUnits: types.SetNull(types.StringType), EndTime: types.StringNull(), Priority: types.Int64Null(),
 			Version: types.Int64Value(3), OrganizationID: str("o"), ApplyOnExisting: types.BoolNull(),
-			Trigger: &triggerModel{SonarQuery: jsontypes.NewNormalizedValue(`{"type":"object_set"}`)},
+			Trigger: &triggerModel{SonarQuery: jsontypes.NewNormalizedValue(q)},
 			Start:   str("notify"), SiemToken: token, Steps: steps(),
 		}
 	}
 	for name, tc := range map[string]struct {
-		token types.String
-		want  types.Int64
+		config, plan types.String
+		want         types.Int64
+		query        []string
 	}{
-		"unknown token": {types.StringUnknown(), types.Int64Unknown()},
-		"same token":    {str("x"), types.Int64Value(3)},
+		"token known after apply":     {types.StringUnknown(), types.StringUnknown(), types.Int64Unknown(), nil},
+		"same token":                  {str("x"), str("x"), types.Int64Value(3), nil},
+		"same token, other case":      {str("X"), str("X"), types.Int64Value(3), nil},
+		"changed token":               {str("y"), str("y"), types.Int64Unknown(), nil},
+		"omitted token, plan unknown": {types.StringNull(), types.StringUnknown(), types.Int64Value(3), nil},
+		"changed trigger":             {str("x"), str("x"), types.Int64Value(3), []string{`{"type":"object_set","models":["Alert"]}`}},
 	} {
 		state := tfsdk.State{Schema: schemaResp.Schema}
 		plan := tfsdk.Plan{Schema: schemaResp.Schema}
+		config := tfsdk.Config{Schema: schemaResp.Schema}
 		if d := state.Set(ctx, model(str("x"))); d.HasError() {
 			t.Fatal(d)
 		}
-		if d := plan.Set(ctx, model(tc.token)); d.HasError() {
+		if d := plan.Set(ctx, model(tc.plan, tc.query...)); d.HasError() {
 			t.Fatal(d)
 		}
+		configPlan := tfsdk.Plan{Schema: schemaResp.Schema}
+		if d := configPlan.Set(ctx, model(tc.config, tc.query...)); d.HasError() {
+			t.Fatal(d)
+		}
+		config.Raw = configPlan.Raw
 		resp := &planmodifier.Int64Response{PlanValue: types.Int64Unknown()}
 		versionUnlessDefinitionChanges{}.PlanModifyInt64(ctx, planmodifier.Int64Request{
-			Plan: plan, State: state, StateValue: types.Int64Value(3), PlanValue: types.Int64Unknown(),
+			Plan: plan, State: state, Config: config, StateValue: types.Int64Value(3), PlanValue: types.Int64Unknown(),
 		}, resp)
 		if resp.Diagnostics.HasError() || !resp.PlanValue.Equal(tc.want) {
 			t.Errorf("%s: version = %s, want %s (%v)", name, resp.PlanValue, tc.want, resp.Diagnostics)
