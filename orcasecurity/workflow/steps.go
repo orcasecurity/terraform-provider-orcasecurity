@@ -256,19 +256,27 @@ func keepStepEmptyStrings(dst, prior *stepModel) {
 		keepChangeStateEmptyStrings(dst.ChangeStateAction, prior.ChangeStateAction)
 	}
 	if dst.Switch != nil && prior.Switch != nil {
-		for i := 0; i < len(dst.Switch.Cases) && i < len(prior.Switch.Cases); i++ {
-			keepEmpty(&dst.Switch.Cases[i].Name, prior.Switch.Cases[i].Name)
-		}
+		keepSwitchEmptyStrings(dst.Switch, prior.Switch)
 	}
 	if dst.LlmCondition != nil && prior.LlmCondition != nil {
-		priorByName := make(map[string]types.String, len(prior.LlmCondition.Options))
-		for _, o := range prior.LlmCondition.Options {
-			priorByName[o.Name.ValueString()] = o.Description
-		}
-		for i := range dst.LlmCondition.Options {
-			if description, ok := priorByName[dst.LlmCondition.Options[i].Name.ValueString()]; ok {
-				keepEmpty(&dst.LlmCondition.Options[i].Description, description)
-			}
+		keepLlmConditionEmptyStrings(dst.LlmCondition, prior.LlmCondition)
+	}
+}
+
+func keepSwitchEmptyStrings(dst, prior *switchModel) {
+	for i := 0; i < len(dst.Cases) && i < len(prior.Cases); i++ {
+		keepEmpty(&dst.Cases[i].Name, prior.Cases[i].Name)
+	}
+}
+
+func keepLlmConditionEmptyStrings(dst, prior *llmConditionModel) {
+	priorByName := make(map[string]types.String, len(prior.Options))
+	for _, o := range prior.Options {
+		priorByName[o.Name.ValueString()] = o.Description
+	}
+	for i := range dst.Options {
+		if description, ok := priorByName[dst.Options[i].Name.ValueString()]; ok {
+			keepEmpty(&dst.Options[i].Description, description)
 		}
 	}
 }
