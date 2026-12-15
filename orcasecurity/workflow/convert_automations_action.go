@@ -95,11 +95,11 @@ func summarizeConversion(requested []string, result *api_client.ConvertAutomatio
 	alreadyConverted := 0
 	seen := map[string]bool{}
 	for _, item := range result.Converted {
-		seen[item.AutomationID] = true
+		seen[strings.ToLower(item.AutomationID)] = true
 		messages = append(messages, fmt.Sprintf("Converted automation %s to workflow %s (%s)", item.AutomationID, item.Workflow.ID, item.Workflow.Name))
 	}
 	for _, item := range result.Failed {
-		seen[item.AutomationID] = true
+		seen[strings.ToLower(item.AutomationID)] = true
 		if item.StatusCode == 409 && item.WorkflowID != "" {
 			messages = append(messages, fmt.Sprintf("Automation %s is already converted to workflow %s", item.AutomationID, item.WorkflowID))
 			alreadyConverted++
@@ -108,7 +108,7 @@ func summarizeConversion(requested []string, result *api_client.ConvertAutomatio
 		failures = append(failures, fmt.Sprintf("%s: %s", item.AutomationID, item.Reason()))
 	}
 	for _, id := range requested {
-		if !seen[id] {
+		if !seen[strings.ToLower(id)] {
 			failures = append(failures, fmt.Sprintf("%s: not reported in the response", id))
 		}
 	}

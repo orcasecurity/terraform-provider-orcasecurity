@@ -390,7 +390,7 @@ Only the step types and integrations offered by the Orca workflow builder are av
 
 ## Versions
 
-Every change to `start` or `steps` creates a new workflow `version`. Terraform sends the steps only when they changed, so changing the name, status, business units or trigger leaves `version` as it was.
+Every change to `start`, `steps`, `trigger` or `siem_token` creates a new workflow `version`. Terraform sends the definition only when one of these changed, so changing the name, status, business units or priority leaves `version` as it was. When `siem_token` is only known after apply, `version` is planned as known after apply.
 
 ## Status, business units and priority
 
@@ -413,7 +413,7 @@ Every change to `start` or `steps` creates a new workflow `version`. Terraform s
 - `apply_on_existing` (Boolean) When true, the write that carries it also applies the workflow to existing alerts matching the trigger. Sent with the create or update request only; it is not stored or read back.
 - `business_units` (Set of String) IDs of the business units the workflow applies to. An empty set makes the workflow global. The business units of a workflow cannot be changed in place: changing this value replaces the workflow. Omit it to keep the current ones.
 - `description` (String) Workflow description. Changes made in the Orca UI are adopted when omitted; set to an empty string to clear it.
-- `end_time` (String) End time for the workflow (ISO 8601 format). The workflow stops triggering new runs after this time. Changes made in the Orca UI are adopted when omitted; set to an empty string to clear it.
+- `end_time` (String) End time for the workflow as an RFC 3339 timestamp, for example `2030-01-31T23:59:59Z`. The workflow stops triggering new runs after this time. Changes made in the Orca UI are adopted when omitted; set to an empty string to clear it.
 - `priority` (Number) Evaluation-order priority (1 = evaluated first). Priorities form a single global ordering across all workflows in the organization; the server renumbers other workflows whenever one moves. Omit to leave ordering unmanaged by Terraform. Setting it requires a token with the global Rules Create (admin) permission. A value above the organization's current highest priority is clamped by the server: on create Terraform warns, on update the apply fails and reports the actual placement.
 - `siem_token` (String) ID of the Orca API token a SIEM uses to pull the alerts matching the trigger query (the API token step of the workflow builder in the Orca UI). A token can serve one workflow. Changes made in the Orca UI are adopted when omitted; set to an empty string to detach it.
 - `status` (String) Workflow status. Valid values: 'enabled', 'disabled'. Enabling requires business units unless the workflow is global. Changes made in the Orca UI are adopted when omitted.

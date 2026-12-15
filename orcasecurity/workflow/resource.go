@@ -1,9 +1,11 @@
 package workflow
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 	"terraform-provider-orcasecurity/orcasecurity/api_client"
 	"terraform-provider-orcasecurity/orcasecurity/integrations_common"
@@ -156,12 +158,25 @@ func (r *workflowResource) ValidateConfig(ctx context.Context, req resource.Vali
 	for _, problem := range validateGraph(start.ValueString(), graph) {
 		target := path.Root("start")
 		if problem.Index >= 0 {
-			target = path.Root(stepsAttr).AtListIndex(problem.Index).AtName(problem.Field)
+			target = stepFieldPath(path.Root(stepsAttr).AtListIndex(problem.Index), problem.Field)
 		} else if problem.Field == stepsAttr {
 			target = path.Root(stepsAttr)
 		}
 		resp.Diagnostics.AddAttributeError(target, "Invalid workflow graph", problem.Message)
 	}
+}
+
+func stepFieldPath(base path.Path, field string) path.Path {
+	for _, part := range strings.Split(field, ".") {
+		name, rest, indexed := strings.Cut(part, "[")
+		base = base.AtName(name)
+		if indexed {
+			if i, err := strconv.Atoi(strings.TrimSuffix(rest, "]")); err == nil {
+				base = base.AtListIndex(i)
+			}
+		}
+	}
+	return base
 }
 
 func objectAttr(obj types.Object, name string) types.Object {
@@ -361,13 +376,25 @@ func (r *workflowResource) patch(plan, state *workflowModel, withDefinition bool
 	if plan.EndTime.Equal(state.EndTime) {
 		body.EndTime, body.ClearEndTime = nil, false
 	}
-	reapply := tfconv.BoolIsTrue(plan.ApplyOnExisting) && (withDefinition || !plan.Trigger.SonarQuery.Equal(state.Trigger.SonarQuery))
+	reapply := tfconv.BoolIsTrue(plan.ApplyOnExisting) && (withDefinition || triggerChanged(plan.Trigger, state.Trigger))
 	instance, err := r.apiClient.UpdateWorkflow(plan.ID.ValueString(), body, reapply)
 	if err != nil {
 		diags.AddError("Error updating workflow", fmt.Sprintf("Could not update workflow ID %s: %s", plan.ID.ValueString(), withAIHint(err)))
 		return nil
 	}
 	return instance
+}
+
+func triggerChanged(plan, state *triggerModel) bool {
+	if plan == nil || state == nil {
+		return plan != state
+	}
+	planned, err := decodeQuery(plan.SonarQuery, "trigger.sonar_query")
+	if err != nil {
+		return true
+	}
+	current, err := decodeQuery(state.SonarQuery, "trigger.sonar_query")
+	return err != nil || !bytes.Equal(planned, current)
 }
 
 func (r *workflowResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

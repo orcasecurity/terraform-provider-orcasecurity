@@ -2,9 +2,11 @@ package workflow
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strings"
 	"terraform-provider-orcasecurity/orcasecurity/tfvalidate"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
@@ -134,8 +136,9 @@ func (r *workflowResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"end_time": schema.StringAttribute{
 				Optional:      true,
 				Computed:      true,
-				Description:   "End time for the workflow (ISO 8601 format). The workflow stops triggering new runs after this time. Changes made in the Orca UI are adopted when omitted; set to an empty string to clear it.",
+				Description:   "End time for the workflow as an RFC 3339 timestamp, for example `2030-01-31T23:59:59Z`. The workflow stops triggering new runs after this time. Changes made in the Orca UI are adopted when omitted; set to an empty string to clear it.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+				Validators:    []validator.String{rfc3339OrEmpty{}},
 			},
 			"siem_token": schema.StringAttribute{
 				Optional:      true,
@@ -179,5 +182,24 @@ func (r *workflowResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				NestedObject: stepSchema(),
 			},
 		},
+	}
+}
+
+type rfc3339OrEmpty struct{}
+
+func (rfc3339OrEmpty) Description(context.Context) string {
+	return "must be an RFC 3339 timestamp or an empty string"
+}
+
+func (v rfc3339OrEmpty) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (rfc3339OrEmpty) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() || req.ConfigValue.ValueString() == "" {
+		return
+	}
+	if _, err := time.Parse(time.RFC3339, req.ConfigValue.ValueString()); err != nil {
+		resp.Diagnostics.AddAttributeError(req.Path, "Invalid end_time", fmt.Sprintf("%q is not an RFC 3339 timestamp such as 2030-01-31T23:59:59Z.", req.ConfigValue.ValueString()))
 	}
 }

@@ -43,7 +43,7 @@ func (versionUnlessDefinitionChanges) PlanModifyInt64(ctx context.Context, req p
 		return
 	}
 	if planStart.Equal(stateStart) && planSteps.Equal(stateSteps) && planTrigger.Equal(stateTrigger) &&
-		(planToken.IsUnknown() || strings.EqualFold(planToken.ValueString(), stateToken.ValueString())) {
+		!planToken.IsUnknown() && strings.EqualFold(planToken.ValueString(), stateToken.ValueString()) {
 		resp.PlanValue = req.StateValue
 	}
 }

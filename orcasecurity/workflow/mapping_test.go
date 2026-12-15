@@ -179,6 +179,45 @@ func TestDefinitionChangedIgnoresJSONKeyOrder(t *testing.T) {
 	}
 }
 
+func TestDefinitionChangedIgnoresStepOrder(t *testing.T) {
+	plan := &workflowModel{Start: str("notify"), Steps: steps()}
+	reversed := steps()
+	for i, j := 0, len(reversed)-1; i < j; i, j = i+1, j-1 {
+		reversed[i], reversed[j] = reversed[j], reversed[i]
+	}
+	if changed, err := definitionChanged(plan, &workflowModel{Start: str("notify"), Steps: reversed}); err != nil || changed {
+		t.Errorf("reordered steps must not count as a change: %v %v", changed, err)
+	}
+}
+
+func TestRefreshKeepsPriorStepOrderAndAppendsNewSteps(t *testing.T) {
+	prior := steps()
+	def, err := definitionToAPI(&workflowModel{Start: str("notify"), Steps: prior})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := append([]api_client.WorkflowStep{{ID: "added", Action: api_client.WorkflowAction{Type: actionTypeEnd}}}, def.Steps...)
+	for i, j := 1, len(api)-1; i < j; i, j = i+1, j-1 {
+		api[i], api[j] = api[j], api[i]
+	}
+	got, diags := stepsFromAPI(context.Background(), api, prior)
+	if diags.HasError() {
+		t.Fatal(diags)
+	}
+	ids := make([]string, len(got))
+	for i, s := range got {
+		ids[i] = s.ID.ValueString()
+	}
+	want := make([]string, 0, len(prior)+1)
+	for _, s := range prior {
+		want = append(want, s.ID.ValueString())
+	}
+	want = append(want, "added")
+	if !reflect.DeepEqual(ids, want) {
+		t.Errorf("step order = %v, want %v", ids, want)
+	}
+}
+
 func sampleValue(ptr reflect.Type) reflect.Value {
 	value := reflect.New(ptr.Elem())
 	for i := 0; i < value.Elem().NumField(); i++ {
@@ -262,9 +301,8 @@ func TestEmptyStringsFollowStepIDsWhenTheAPIReordersSteps(t *testing.T) {
 	if diags.HasError() {
 		t.Fatal(diags)
 	}
-	want := []stepModel{prior[2], prior[1], prior[0]}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("empty strings must follow the step id, not the position:\n got %+v\nwant %+v", got, want)
+	if !reflect.DeepEqual(got, prior) {
+		t.Errorf("empty strings must follow the step id and steps keep the prior order:\n got %+v\nwant %+v", got, prior)
 	}
 }
 
@@ -286,7 +324,7 @@ func TestConditionQueryFollowsStepIDWhenTheAPIReordersSteps(t *testing.T) {
 	if diags.HasError() {
 		t.Fatal(diags)
 	}
-	if got[0].Condition.Case.Query.ValueString() != spaced {
+	if got[1].Condition.Case.Query.ValueString() != spaced {
 		t.Errorf("a step matched by id must keep the API query text instead of canonicalising it: %s", got[0].Condition.Case.Query.ValueString())
 	}
 }

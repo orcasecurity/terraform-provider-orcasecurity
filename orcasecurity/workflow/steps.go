@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"sort"
 	"strings"
 	"terraform-provider-orcasecurity/orcasecurity/action_templates"
 	"terraform-provider-orcasecurity/orcasecurity/api_client"
@@ -139,7 +140,30 @@ func definitionChanged(plan, state *workflowModel) (bool, error) {
 		return true, nil
 	}
 	planned.SiemToken, current.SiemToken = strings.ToLower(planned.SiemToken), strings.ToLower(current.SiemToken)
+	sortStepsByID(planned.Steps)
+	sortStepsByID(current.Steps)
 	return !reflect.DeepEqual(planned, current), nil
+}
+
+func sortStepsByID(steps []api_client.WorkflowStep) {
+	sort.SliceStable(steps, func(i, j int) bool { return steps[i].ID < steps[j].ID })
+}
+
+func orderLikePrior(steps []api_client.WorkflowStep, prior []stepModel) []api_client.WorkflowStep {
+	rank := make(map[string]int, len(prior))
+	for i, p := range prior {
+		rank[p.ID.ValueString()] = i
+	}
+	ordered := append([]api_client.WorkflowStep(nil), steps...)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		ri, iKnown := rank[ordered[i].ID]
+		rj, jKnown := rank[ordered[j].ID]
+		if iKnown && jKnown {
+			return ri < rj
+		}
+		return iKnown && !jKnown
+	})
+	return ordered
 }
 
 func stepsFromAPI(ctx context.Context, steps []api_client.WorkflowStep, prior []stepModel) ([]stepModel, diag.Diagnostics) {
@@ -149,7 +173,7 @@ func stepsFromAPI(ctx context.Context, steps []api_client.WorkflowStep, prior []
 		priorByID[prior[i].ID.ValueString()] = &prior[i]
 	}
 	out := make([]stepModel, 0, len(steps))
-	for _, s := range steps {
+	for _, s := range orderLikePrior(steps, prior) {
 		model, err := stepFromAPI(s, priorByID[s.ID])
 		if err != nil {
 			diags.AddError("Unsupported workflow step", fmt.Sprintf("Step %q: %s", s.ID, err))

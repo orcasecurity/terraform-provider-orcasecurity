@@ -41,16 +41,12 @@ func (s graphStep) branches() bool {
 	return s.Kind == kindCondition || s.Kind == kindSwitch || s.Kind == kindLlmCondition
 }
 
-func (s graphStep) edges() []string {
+func (s graphStep) edges() []graphTarget {
 	if s.branches() {
-		out := make([]string, 0, len(s.Targets))
-		for _, t := range s.Targets {
-			out = append(out, t.ID)
-		}
-		return out
+		return s.Targets
 	}
 	if s.NextSet {
-		return []string{s.Next}
+		return []graphTarget{{Field: "next", ID: s.Next}}
 	}
 	return nil
 }
@@ -129,12 +125,12 @@ func reachabilityProblems(start string, steps []graphStep, index map[string]int)
 	var visit func(id string)
 	visit = func(id string) {
 		state[id] = onPath
-		for _, next := range steps[index[id]].edges() {
-			switch state[next] {
+		for _, edge := range steps[index[id]].edges() {
+			switch state[edge.ID] {
 			case onPath:
-				problems = append(problems, graphProblem{index[id], "next", fmt.Sprintf("the workflow must not contain a cycle (step %q is part of one)", next)})
+				problems = append(problems, graphProblem{index[id], edge.Field, fmt.Sprintf("the workflow must not contain a cycle (step %q is part of one)", edge.ID)})
 			case 0:
-				visit(next)
+				visit(edge.ID)
 			}
 		}
 		state[id] = done
