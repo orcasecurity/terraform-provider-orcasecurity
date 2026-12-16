@@ -44,14 +44,6 @@ All acceptance tests for a specific package can be run by setting the `PKG_NAME`
 $ make test-acc PKG_NAME=orcasecurity/automations
 ```
 
-The `ACC_TIMEOUT` variable overrides the `go test` timeout (default `10m`), e.g. `make test-acc ACC_TIMEOUT=45m`.
-
-Some acceptance tests need extra environment variables (IDs of pre-existing objects in your tenant, such as `ORCASECURITY_ACC_*`, `ORCASECURITY_TEST_*` and `ORCA_TEST_*`) and skip when they are not set. Find them with:
-
-```sh
-$ grep -rhoE 'os\.Getenv\("[A-Z_]+"\)' --include='*_test.go' orcasecurity | sort -u
-```
-
 In order to check changes you made locally to the provider, you can use the binary you just compiled by adding the following
 to your `~/.terraformrc` file. This is valid for Terraform 1.0+. Please see
 [Terraform's documentation](https://www.terraform.io/docs/cli/config/config-file.html#development-overrides-for-provider-developers)
@@ -76,19 +68,6 @@ provider_installation {
 ```
 
 For information about writing acceptance tests, see the main Terraform [contributing guide](https://github.com/hashicorp/terraform/blob/master/.github/CONTRIBUTING.md#writing-acceptance-tests).
-
-Acceptance tests in CI
----------------------------
-
-Acceptance tests do not run on pull requests, so the unit-test job skips them. To run them against a tenant, trigger the **Acceptance tests** workflow manually: Actions → **Acceptance tests** → **Run workflow**. Optional inputs:
-
-- `package`: a package under `orcasecurity`, e.g. `workflow` (default: all packages)
-- `run`: a `go test -run` regex, e.g. `TestAccWorkflow`
-- `terraform_version`: the Terraform CLI version (default `1.14.*`)
-
-The workflow reads the tenant from two repository secrets, `ORCASECURITY_API_ENDPOINT` and `ORCASECURITY_API_TOKEN`, and fails immediately with a clear message if either is empty. Only one acceptance run uses the tenant at a time; further runs queue.
-
-The extra environment variables described above are not set in CI, so the acceptance tests that need them skip.
 
 Releasing
 ---------------------------

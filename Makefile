@@ -1,5 +1,4 @@
 PKG_NAME?=orcasecurity
-ACC_TIMEOUT?=10m
 
 default: install
 
@@ -19,7 +18,7 @@ test-ci:
 	go test -v ./${PKG_NAME}/...
 
 test-acc:
-	TF_ACC=1 go test -count=1 -parallel=4 -timeout ${ACC_TIMEOUT} -v ${TESTARGS} ./${PKG_NAME}/...
+	TF_ACC=1 go test -count=1 -parallel=4 -timeout 10m -v ${TESTARGS} ./${PKG_NAME}/...
 
 # Validate shift-left examples (embedded into docs/ by tfplugindocs).
 validate-examples:
