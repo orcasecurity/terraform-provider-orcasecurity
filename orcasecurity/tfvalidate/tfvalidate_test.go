@@ -126,3 +126,41 @@ func TestAtLeastOneChildSet_PostureControlNeedsDisabledOrPriority(t *testing.T) 
 		t.Errorf("priority-only control override must be accepted, got: %v", resp.Diagnostics)
 	}
 }
+
+func runExactlyOneChildSet(value types.Object) validator.ObjectResponse {
+	resp := validator.ObjectResponse{}
+	ExactlyOneChildSet("email", "asset_tag_keys").ValidateObject(
+		context.Background(),
+		validator.ObjectRequest{Path: path.Root("email_template"), ConfigValue: value},
+		&resp,
+	)
+	return resp
+}
+
+func TestExactlyOneChildSet(t *testing.T) {
+	unset := types.ListNull(types.StringType)
+	object := func(email, tags attr.Value) types.Object {
+		return types.ObjectValueMust(emailAttrTypes, map[string]attr.Value{
+			"email": email, "asset_tag_keys": tags, "custom_tag_keys": unset,
+		})
+	}
+	cases := []struct {
+		name    string
+		value   types.Object
+		wantErr bool
+	}{
+		{"null object is skipped", types.ObjectNull(emailAttrTypes), false},
+		{"unknown object is skipped", types.ObjectUnknown(emailAttrTypes), false},
+		{"none set", object(unset, unset), true},
+		{"one set", object(stringList("a"), unset), false},
+		{"two set", object(stringList("a"), stringList("b")), true},
+		{"unknown child may resolve to the one", object(types.ListUnknown(types.StringType), unset), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := runExactlyOneChildSet(tc.value).Diagnostics.HasError(); got != tc.wantErr {
+				t.Errorf("HasError() = %v, want %v", got, tc.wantErr)
+			}
+		})
+	}
+}

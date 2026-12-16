@@ -8,6 +8,8 @@ package api_client
 const AutomationAlertDismissalID = 1
 const AutomationAlertScoreChangeID = 28
 const AutomationSnoozeID = 31
+const AutomationChangeStatusID = 44
+const AutomationVerifyID = 45
 
 // Communication & Notification Actions
 const AutomationSlackID = 2 // Covers both Slack v1 and Slack v2 integrations
@@ -37,6 +39,7 @@ const AutomationGcpPubSubID = 13
 const AutomationAwsSqsID = 33
 const AutomationAwsSnsID = 34
 const AutomationAwsSecurityLakeID = 25
+const AutomationAwsLambdaID = 43
 const AutomationAzureDevopsID = 17
 
 // Data & Analytics

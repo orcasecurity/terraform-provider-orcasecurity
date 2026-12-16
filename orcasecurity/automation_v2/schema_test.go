@@ -2,6 +2,7 @@ package automation_v2
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -89,29 +90,13 @@ func TestPrioritySchemaIsOptionalNonComputed(t *testing.T) {
 	}
 }
 
-// The server reformats end_time into the organization's UTC offset; equal
-// instants must keep the configured form or Terraform reports "inconsistent
-// result after apply" for this Optional (non-Computed) attribute.
-func TestNormalizeEndTime(t *testing.T) {
-	cases := []struct {
-		name    string
-		current types.String
-		server  string
-		want    types.String
-	}{
-		{"empty server clears", types.StringValue("2027-07-19T11:33:19Z"), "", types.StringNull()},
-		{"null current takes server", types.StringNull(), "2027-07-19T14:33:19+03:00", types.StringValue("2027-07-19T14:33:19+03:00")},
-		{"same instant keeps configured form", types.StringValue("2027-07-19T11:33:19Z"), "2027-07-19T14:33:19+03:00", types.StringValue("2027-07-19T11:33:19Z")},
-		{"different instant takes server", types.StringValue("2027-07-19T11:33:19Z"), "2028-01-01T00:00:00+03:00", types.StringValue("2028-01-01T00:00:00+03:00")},
-		{"unparseable current takes server", types.StringValue("not-a-time"), "2027-07-19T14:33:19+03:00", types.StringValue("2027-07-19T14:33:19+03:00")},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := normalizeEndTime(tc.current, tc.server)
-			if !got.Equal(tc.want) {
-				t.Errorf("normalizeEndTime(%v, %q) = %v, want %v", tc.current, tc.server, got, tc.want)
-			}
-		})
+func TestSchemaIsDeprecatedInFavourOfWorkflow(t *testing.T) {
+	resp := &resource.SchemaResponse{}
+	(&automationV2Resource{}).Schema(context.Background(), resource.SchemaRequest{}, resp)
+	for _, want := range []string{"orcasecurity_workflow", "2027-03-31", "guides/migrate_automation_to_workflow"} {
+		if !strings.Contains(resp.Schema.DeprecationMessage, want) {
+			t.Errorf("deprecation message %q must mention %q", resp.Schema.DeprecationMessage, want)
+		}
 	}
 }
 

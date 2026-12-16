@@ -7,6 +7,8 @@ description: |-
 
 # orcasecurity_automation_v2_priorities (Data Source)
 
+~> **Deprecated.** Automations are deprecated in Orca on 2027-03-31 and replaced by workflows. Use the [`orcasecurity_workflows`](workflows) data source instead; see the [migration guide](../guides/migrate_automation_to_workflow).
+
 Lists the automations visible to the API token in evaluation order (priority ascending), including automations not managed by Terraform. The list is scoped by the token's business-unit and RBAC permissions — a token without organization-wide read access sees a subset, not all automations. Use this data source to inspect the current evaluation order or to look up an automation's priority.
 
 ## Example Usage

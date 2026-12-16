@@ -193,3 +193,11 @@ func TestTopNIDsFewerThanN(t *testing.T) {
 		t.Errorf("expected [x], got %v", ids)
 	}
 }
+
+func TestSchemaIsDeprecated(t *testing.T) {
+	resp := &resource.SchemaResponse{}
+	(&automationPriorityOrderResource{}).Schema(context.Background(), resource.SchemaRequest{}, resp)
+	if !strings.Contains(resp.Schema.DeprecationMessage, "orcasecurity_workflow") {
+		t.Errorf("unexpected deprecation message %q", resp.Schema.DeprecationMessage)
+	}
+}
