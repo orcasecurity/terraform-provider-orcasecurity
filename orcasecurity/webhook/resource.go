@@ -2,6 +2,7 @@ package webhook
 
 import (
 	"context"
+	"strings"
 	"terraform-provider-orcasecurity/orcasecurity/api_client"
 	cc "terraform-provider-orcasecurity/orcasecurity/config_integration_common"
 	common "terraform-provider-orcasecurity/orcasecurity/integrations_common"
@@ -112,6 +113,15 @@ func NewWebhookResource() resource.Resource {
 	})
 }
 
+// webhookURLFromAPI keeps the prior URL when the API masks it, so a masked echo is not drift.
+// With no prior value (import) the masked URL is stored as-is.
+func webhookURLFromAPI(apiURL string, prior types.String) types.String {
+	if strings.Contains(apiURL, api_client.WebhookSecretSetMarker) && !prior.IsNull() && !prior.IsUnknown() {
+		return prior
+	}
+	return types.StringValue(apiURL)
+}
+
 // extractFull is the Read-path refresh of the whole config block. Reuses the shared webhook
 // conversion helpers so there is one source of truth for body_fields / custom_headers.
 func extractFull(api *api_client.WebhookExternalServiceConfig, st cc.State, diags *diag.Diagnostics) cc.APIObject {
@@ -119,7 +129,7 @@ func extractFull(api *api_client.WebhookExternalServiceConfig, st cc.State, diag
 	if s.Config == nil {
 		s.Config = &webhookConfigModel{}
 	}
-	s.Config.WebhookURL = types.StringValue(api.Config.WebhookURL)
+	s.Config.WebhookURL = webhookURLFromAPI(api.Config.WebhookURL, s.Config.WebhookURL)
 	s.Config.Type = types.StringValue(api.Config.Type)
 	if s.Config.APIKey.IsUnknown() {
 		if api.Config.APIKey != "" {

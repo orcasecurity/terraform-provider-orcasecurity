@@ -296,3 +296,32 @@ func TestCustomHeadersFromAPI_NoHeadersWithEmptyPriorIsEmptyMap(t *testing.T) {
 		t.Errorf("got %v, want an empty non-null map", got)
 	}
 }
+
+func TestExtractFull_MaskedWebhookURL(t *testing.T) {
+	const masked = "https://api.example.com/" + api_client.WebhookSecretSetMarker
+	cases := []struct {
+		name     string
+		prior    types.String
+		apiURL   string
+		expected string
+	}{
+		{"masked with prior state keeps prior", types.StringValue("https://api.example.com/real-secret"), masked, "https://api.example.com/real-secret"},
+		{"masked without prior state stores masked", types.StringNull(), masked, masked},
+		{"masked with unknown prior stores masked", types.StringUnknown(), masked, masked},
+		{"unmasked API value wins", types.StringValue("https://old.example.com"), "https://new.example.com", "https://new.example.com"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := plannedState("", "key")
+			s.Config.WebhookURL = tc.prior
+			apiObj := sampleAPIResponse()
+			apiObj.Config.WebhookURL = tc.apiURL
+
+			extractFull(apiObj, s, &diag.Diagnostics{})
+
+			if got := s.Config.WebhookURL.ValueString(); got != tc.expected {
+				t.Errorf("expected %q, got %q", tc.expected, got)
+			}
+		})
+	}
+}
