@@ -485,6 +485,8 @@ func (r *scheduledReportResource) Create(ctx context.Context, req resource.Creat
 		return
 	}
 
+	var config scheduledReportResourceModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
 	payload, jsonErrors := r.buildAPIPayload(ctx, &plan)
 	for _, message := range jsonErrors {
 		resp.Diagnostics.AddError("Error creating scheduled report", message)
@@ -505,6 +507,7 @@ func (r *scheduledReportResource) Create(ctx context.Context, req resource.Creat
 	plan.ID = types.StringValue(instance.ID)
 	plan.Status = types.StringValue(reportStatusToString(instance.Status))
 	r.fillUnknownDestinationIDs(&plan, instance, &resp.Diagnostics)
+	storeManagedDestinations(ctx, resp.Private, nextManagedDestinations(&config, &plan, nil), &resp.Diagnostics)
 
 	diags = resp.State.Set(ctx, &plan)
 	resp.Diagnostics.Append(diags...)
@@ -611,7 +614,9 @@ func (r *scheduledReportResource) Read(ctx context.Context, req resource.ReadReq
 		}
 		instance.AssignDestinationConfigs(services)
 	}
-	state.applyDestinationConfigs(instance, priorNames)
+	managed := loadManagedDestinations(ctx, req.Private, &resp.Diagnostics)
+	state.applyDestinationConfigs(instance, priorNames, managed)
+	storeManagedDestinations(ctx, resp.Private, managed, &resp.Diagnostics)
 
 	diags = resp.State.Set(ctx, &state)
 	resp.Diagnostics.Append(diags...)
@@ -648,6 +653,7 @@ func (r *scheduledReportResource) Update(ctx context.Context, req resource.Updat
 
 	plan.Status = types.StringValue(reportStatusToString(instance.Status))
 	r.fillUnknownDestinationIDs(&plan, instance, &resp.Diagnostics)
+	storeManagedDestinations(ctx, resp.Private, nextManagedDestinations(&config, &plan, loadManagedDestinations(ctx, req.Private, &resp.Diagnostics)), &resp.Diagnostics)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 	r.verifyDestinationsLinked(&sent, instance, &resp.Diagnostics)

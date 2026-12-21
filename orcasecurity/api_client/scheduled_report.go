@@ -149,7 +149,7 @@ func scheduledReportBody(prior *ScheduledReport, next ScheduledReport) (map[stri
 			delete(body, field)
 		}
 	}
-	if err := applyScheduledReportDestinations(body, next); err != nil {
+	if err := applyScheduledReportDestinations(body, prior, next); err != nil {
 		return nil, err
 	}
 	return body, nil

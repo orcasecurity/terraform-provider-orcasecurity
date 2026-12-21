@@ -230,7 +230,7 @@ func TestScheduledReportDestinations_ImportIsClean(t *testing.T) {
 	for _, tc := range []struct {
 		cfg   string
 		apply bool
-	}{{idOnlyConfig, false}, {idNameConfig, true}} {
+	}{{idOnlyConfig, true}, {idNameConfig, true}} {
 		cfg := tc.cfg
 		seed()
 		resource.Test(t, resource.TestCase{
@@ -366,4 +366,62 @@ func TestScheduledReportDestinations_ConfigValidation(t *testing.T) {
 			})
 		})
 	}
+}
+
+func linkServerSide(stub *reportStub) func() {
+	return func() {
+		stub.mu.Lock()
+		defer stub.mu.Unlock()
+		stub.linked["bucket"] = s3ConfigID
+	}
+}
+
+func TestScheduledReportDestinations_DeletingIDAndNameKeepsTheLink(t *testing.T) {
+	stub := newReportStub(t, true)
+	bare := reportConfig("  share_to_bucket = true\n")
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: idNameConfig},
+			{Config: bare, Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(stubAddr, "bucket_id", s3ConfigID),
+				func(*terraform.State) error {
+					w := stub.writeBodies()
+					if v, ok := w[len(w)-1]["bucket"]; ok {
+						t.Errorf("a name was sent for a linked destination: %v", v)
+					}
+					if got := stub.pinned("bucket"); got != s3ConfigID {
+						t.Errorf("link lost: %q", got)
+					}
+					return nil
+				},
+			)},
+			emptyPlanStep(bare, nil),
+		},
+	})
+}
+
+func TestScheduledReportDestinations_NameOnlyLinkedReportShowsServerRename(t *testing.T) {
+	stub := newReportStub(t, true)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: nameOnlyCfg},
+			{PreConfig: func() { linkServerSide(stub)(); stub.rename(s3ConfigID, "tpl-renamed") }, Config: nameOnlyCfg, PlanOnly: true, ExpectNonEmptyPlan: true},
+		},
+	})
+}
+
+func TestScheduledReportDestinations_NameChangeOnLinkedReportRefreshesID(t *testing.T) {
+	stub := newReportStub(t, true)
+	changed := strings.Replace(nameOnlyCfg, "tpl-old", "tpl-new", 1)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: nameOnlyCfg},
+			{PreConfig: linkServerSide(stub), Config: nameOnlyCfg, PlanOnly: true},
+			{Config: changed, Check: resource.TestCheckNoResourceAttr(stubAddr, "bucket_id")},
+			emptyPlanStep(changed, nil),
+		},
+	})
 }

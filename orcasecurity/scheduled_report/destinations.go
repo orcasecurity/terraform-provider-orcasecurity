@@ -2,6 +2,7 @@ package scheduled_report
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -61,7 +62,7 @@ func destinationIDAttribute(nameKey, shareKey, service string, example string) s
 		Computed: true,
 		PlanModifiers: []planmodifier.String{
 			stringplanmodifier.UseStateForUnknown(),
-			unknownWhenNotShared{shareKey: shareKey},
+			refreshWhenDestinationChanges{shareKey: shareKey, nameKey: nameKey},
 		},
 		Validators: []validator.String{
 			stringvalidator.RegexMatches(uuidRegex, "must be a UUID"),
@@ -105,9 +106,7 @@ func (m *scheduledReportResourceModel) destinationNames() []types.String {
 	return names
 }
 
-// An id-managed destination keeps the name already in state: the server's current template name
-// would otherwise show as a diff against a config that leaves the name out, or after a rename.
-func (m *scheduledReportResourceModel) applyDestinationConfigs(instance *api_client.ScheduledReport, priorNames []types.String) {
+func (m *scheduledReportResourceModel) applyDestinationConfigs(instance *api_client.ScheduledReport, priorNames []types.String, managed map[string]bool) {
 	for i, d := range m.destinations() {
 		id := instance.DestinationConfigID(d.service)
 		if id == "" {
@@ -115,8 +114,53 @@ func (m *scheduledReportResourceModel) applyDestinationConfigs(instance *api_cli
 			continue
 		}
 		*d.id = types.StringValue(id)
-		*d.name = priorNames[i]
+		if managed[d.idKey] {
+			*d.name = priorNames[i]
+		}
 	}
+}
+
+const managedPrivateKey = "id_managed"
+
+type privateState interface {
+	GetKey(ctx context.Context, key string) ([]byte, diag.Diagnostics)
+	SetKey(ctx context.Context, key string, value []byte) diag.Diagnostics
+}
+
+func loadManagedDestinations(ctx context.Context, p privateState, diags *diag.Diagnostics) map[string]bool {
+	managed := map[string]bool{}
+	raw, d := p.GetKey(ctx, managedPrivateKey)
+	diags.Append(d...)
+	if len(raw) > 0 {
+		var keys []string
+		if err := json.Unmarshal(raw, &keys); err == nil {
+			for _, k := range keys {
+				managed[k] = true
+			}
+		}
+	}
+	return managed
+}
+
+func storeManagedDestinations(ctx context.Context, p privateState, managed map[string]bool, diags *diag.Diagnostics) {
+	keys := []string{}
+	for _, d := range (&scheduledReportResourceModel{}).destinations() {
+		if managed[d.idKey] {
+			keys = append(keys, d.idKey)
+		}
+	}
+	raw, _ := json.Marshal(keys)
+	diags.Append(p.SetKey(ctx, managedPrivateKey, raw)...)
+}
+
+func nextManagedDestinations(config, plan *scheduledReportResourceModel, prior map[string]bool) map[string]bool {
+	managed := map[string]bool{}
+	planned := plan.destinations()
+	for i, d := range config.destinations() {
+		keepsShare := !planned[i].share.IsNull() && planned[i].share.ValueBool()
+		managed[d.idKey] = !d.id.IsNull() || (prior[d.idKey] && keepsShare)
+	}
+	return managed
 }
 
 func missingDestinationIDs(plan *scheduledReportResourceModel, instance *api_client.ScheduledReport) []string {
@@ -148,23 +192,28 @@ func (r *scheduledReportResource) verifyDestinationsLinked(plan *scheduledReport
 			"(bucket, azure_blob_container, google_cloud_storage_template, snowflake_template) instead of the *_id attributes.")
 }
 
-type unknownWhenNotShared struct{ shareKey string }
+type refreshWhenDestinationChanges struct{ shareKey, nameKey string }
 
-func (unknownWhenNotShared) Description(context.Context) string {
-	return "The ID is re-read from the API when the destination is switched off."
+func (refreshWhenDestinationChanges) Description(context.Context) string {
+	return "The ID is re-read from the API when the destination is switched off or its name changes."
 }
 
-func (m unknownWhenNotShared) MarkdownDescription(ctx context.Context) string {
+func (m refreshWhenDestinationChanges) MarkdownDescription(ctx context.Context) string {
 	return m.Description(ctx)
 }
 
-func (m unknownWhenNotShared) PlanModifyString(ctx context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
+func (m refreshWhenDestinationChanges) PlanModifyString(ctx context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
 	if !req.ConfigValue.IsNull() || req.State.Raw.IsNull() {
 		return
 	}
 	var share types.Bool
+	var plannedName, stateName types.String
 	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root(m.shareKey), &share)...)
-	if !share.IsNull() && !share.IsUnknown() && !share.ValueBool() && !req.StateValue.IsNull() {
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root(m.nameKey), &plannedName)...)
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root(m.nameKey), &stateName)...)
+	switched := !share.IsNull() && !share.IsUnknown() && !share.ValueBool()
+	renamed := !plannedName.IsUnknown() && !plannedName.Equal(stateName)
+	if (switched || renamed) && !req.StateValue.IsNull() {
 		resp.PlanValue = types.StringUnknown()
 	}
 }

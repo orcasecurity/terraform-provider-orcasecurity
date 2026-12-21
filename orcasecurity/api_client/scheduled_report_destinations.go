@@ -44,7 +44,6 @@ func (r ScheduledReport) DestinationConfigID(service string) string {
 	return ""
 }
 
-// Configs of other services, or missing from the lookup, are ignored.
 func (r *ScheduledReport) AssignDestinationConfigs(serviceByConfigID map[string]string) {
 	for _, d := range scheduledReportDestinations {
 		*d.configID(r) = ""
@@ -72,12 +71,14 @@ func MissingConfigIDs(requested, returned []string) []string {
 	return missing
 }
 
-// A destination managed by id never sends its name: the server fills it from the config, and a
-// cleared name would remove the destination.
-func applyScheduledReportDestinations(body map[string]json.RawMessage, next ScheduledReport) error {
+func applyScheduledReportDestinations(body map[string]json.RawMessage, prior *ScheduledReport, next ScheduledReport) error {
 	delete(body, "external_service_configs")
 	for _, d := range scheduledReportDestinations {
-		if *d.configID(&next) != "" {
+		linked := *d.configID(&next) != ""
+		if prior != nil && *d.configID(prior) != "" && isScheduledReportZero(body[d.nameField]) {
+			linked = true
+		}
+		if linked {
 			delete(body, d.nameField)
 		}
 	}
