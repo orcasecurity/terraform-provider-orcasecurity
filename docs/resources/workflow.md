@@ -390,7 +390,7 @@ Only the step types and integrations offered by the Orca workflow builder are av
 
 ## Versions
 
-Every change to `start`, `steps` or `siem_token` creates a new workflow `version`. Terraform sends the definition only when one of these changed, so changing the name, description, status, priority or trigger leaves `version` as it was. When `siem_token` is only known after apply, `version` is planned as known after apply.
+Every change to `start`, `steps` or `siem_token` creates a new workflow `version`. Terraform owns the whole definition: when it sends one, it contains only the step settings this resource models, the same ones the Orca workflow builder sets. Step settings that only the API accepts are not kept. Terraform sends the definition only when one of these changed, so changing the name, description, status, priority or trigger leaves `version` as it was. When `siem_token` is only known after apply, `version` is planned as known after apply.
 
 ## Status, business units and priority
 
