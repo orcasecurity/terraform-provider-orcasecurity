@@ -113,62 +113,6 @@ func TestScheduledReportBody_ResponseListIsNotEchoed(t *testing.T) {
 	}
 }
 
-func TestScheduledReportUnpinBody(t *testing.T) {
-	pinned := ScheduledReport{ShareToBucket: true, BucketConfigID: testS3ConfigID, ShareToSnowflake: true, SnowflakeConfigID: testSnowConfigID}
-	cases := []struct {
-		name  string
-		prior ScheduledReport
-		next  ScheduledReport
-		want  map[string]interface{}
-	}{
-		{"nothing removed", pinned, pinned, nil},
-		{"id changed", pinned, ScheduledReport{ShareToBucket: true, BucketConfigID: testBlobConfigID, ShareToSnowflake: true, SnowflakeConfigID: testSnowConfigID}, nil},
-		{"one id removed", pinned, ScheduledReport{ShareToBucket: true, ShareToSnowflake: true, SnowflakeConfigID: testSnowConfigID}, map[string]interface{}{"share_to_bucket": false}},
-		{"both removed", pinned, ScheduledReport{}, map[string]interface{}{"share_to_bucket": false, "share_to_snowflake": false}},
-		{"never pinned", ScheduledReport{Bucket: "a"}, ScheduledReport{}, nil},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := scheduledReportUnpinBody(tc.prior, tc.next); !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("unpin body = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestUpdateScheduledReport_UnpinsBeforeTheMainPatch(t *testing.T) {
-	var bodies []map[string]interface{}
-	client := newTestAPIClient(&http.Client{Transport: RoundTripFunc(func(req *http.Request) *http.Response {
-		raw, _ := io.ReadAll(req.Body)
-		body := map[string]interface{}{}
-		_ = json.Unmarshal(raw, &body)
-		bodies = append(bodies, body)
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(testScheduledReportResponse)), Request: req}
-	})})
-	prior := ScheduledReport{ShareToBucket: true, BucketConfigID: testS3ConfigID}
-	next := ScheduledReport{ShareToBucket: true, Bucket: "tpl"}
-	if _, err := client.UpdateScheduledReport(testScheduledReportID, prior, next); err != nil {
-		t.Fatal(err)
-	}
-	if len(bodies) != 2 {
-		t.Fatalf("want 2 PATCHes, got %d", len(bodies))
-	}
-	if !reflect.DeepEqual(bodies[0], map[string]interface{}{"share_to_bucket": false}) {
-		t.Errorf("first PATCH = %v", bodies[0])
-	}
-	if bodies[1]["bucket"] != "tpl" || bodies[1]["share_to_bucket"] != true {
-		t.Errorf("second PATCH = %v", bodies[1])
-	}
-
-	bodies = nil
-	if _, err := client.UpdateScheduledReport(testScheduledReportID, next, next); err != nil {
-		t.Fatal(err)
-	}
-	if len(bodies) != 1 {
-		t.Errorf("a name-only update must be one PATCH, got %d", len(bodies))
-	}
-}
-
 func TestDestinationConfigIDs(t *testing.T) {
 	r := ScheduledReport{BucketConfigID: testS3ConfigID, SnowflakeConfigID: testSnowConfigID}
 	if got, want := r.DestinationConfigIDs(), []string{testS3ConfigID, testSnowConfigID}; !reflect.DeepEqual(got, want) {

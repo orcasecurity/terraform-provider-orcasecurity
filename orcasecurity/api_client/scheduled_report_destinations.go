@@ -93,21 +93,6 @@ func applyScheduledReportDestinations(body map[string]json.RawMessage, next Sche
 	return nil
 }
 
-// PATCH with external_service_configs only adds links, so a destination that lost its id is
-// unlinked first by switching its share flag off; the main PATCH then restores it.
-func scheduledReportUnpinBody(prior, next ScheduledReport) map[string]interface{} {
-	var body map[string]interface{}
-	for _, d := range scheduledReportDestinations {
-		if *d.configID(&prior) != "" && *d.configID(&next) == "" {
-			if body == nil {
-				body = map[string]interface{}{}
-			}
-			body[d.shareField] = false
-		}
-	}
-	return body
-}
-
 func (client *APIClient) ListExternalServiceConfigServices() (map[string]string, error) {
 	resp, err := client.Get(externalServiceConfigPath)
 	if err != nil {

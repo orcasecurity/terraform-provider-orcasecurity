@@ -13,6 +13,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
@@ -40,15 +42,22 @@ func (m *scheduledReportResourceModel) destinations() []destination {
 	}
 }
 
-func destinationIDAttribute(nameKey, service string, example string) schema.StringAttribute {
+func destinationIDAttribute(nameKey, shareKey, service string, example string) schema.StringAttribute {
 	return schema.StringAttribute{
 		Description: fmt.Sprintf("ID of the connected %s integration template to deliver to. "+
 			"Use it instead of `%s` to keep the destination stable when the template is renamed in Orca. "+
 			"When set, the ID wins over `%s`: the name is not sent and its value is ignored, so it can be left out. "+
 			"Requires the matching `share_to_*` attribute to be `true`. %s "+
+			"Deleting this line does not unlink the destination; set `%s` to `false` to stop delivering to it. "+
+			"Also filled in from the report when it is already linked to an integration. "+
 			"Not every organization supports destinations by ID; where unsupported, applying fails with an error and `%s` must be used instead.",
-			service, nameKey, nameKey, example, nameKey),
+			service, nameKey, nameKey, example, shareKey, nameKey),
 		Optional: true,
+		Computed: true,
+		PlanModifiers: []planmodifier.String{
+			stringplanmodifier.UseStateForUnknown(),
+			unknownWhenNotShared{shareKey: shareKey},
+		},
 		Validators: []validator.String{
 			stringvalidator.RegexMatches(uuidRegex, "must be a UUID"),
 		},
@@ -57,13 +66,13 @@ func destinationIDAttribute(nameKey, service string, example string) schema.Stri
 
 func destinationIDAttributes() map[string]schema.Attribute {
 	return map[string]schema.Attribute{
-		"bucket_id": destinationIDAttribute("bucket", "S3 bucket",
+		"bucket_id": destinationIDAttribute("bucket", "share_to_bucket", "S3 bucket",
 			"The ID is the `id` attribute of the `orcasecurity_integration_s3_bucket` resource."),
-		"azure_blob_container_id": destinationIDAttribute("azure_blob_container", "Azure Blob Storage",
+		"azure_blob_container_id": destinationIDAttribute("azure_blob_container", "share_to_azure_blob", "Azure Blob Storage",
 			"No resource or data source of this provider exposes the ID; copy it from the integration in Orca."),
-		"google_cloud_storage_template_id": destinationIDAttribute("google_cloud_storage_template", "Google Cloud Storage",
+		"google_cloud_storage_template_id": destinationIDAttribute("google_cloud_storage_template", "share_to_google_cloud_storage", "Google Cloud Storage",
 			"No resource or data source of this provider exposes the ID; copy it from the integration in Orca."),
-		"snowflake_template_id": destinationIDAttribute("snowflake_template", "Snowflake",
+		"snowflake_template_id": destinationIDAttribute("snowflake_template", "share_to_snowflake", "Snowflake",
 			"No resource or data source of this provider exposes the ID; copy it from the integration in Orca."),
 	}
 }
@@ -132,4 +141,61 @@ func (r *scheduledReportResource) verifyDestinationsLinked(plan *scheduledReport
 		"The report was saved, but the API did not link: "+strings.Join(missing, ", ")+". "+
 			"Destinations by ID are not supported for this organization. Use the template name attributes "+
 			"(bucket, azure_blob_container, google_cloud_storage_template, snowflake_template) instead of the *_id attributes.")
+}
+
+type unknownWhenNotShared struct{ shareKey string }
+
+func (unknownWhenNotShared) Description(context.Context) string {
+	return "The ID is re-read from the API when the destination is switched off."
+}
+
+func (m unknownWhenNotShared) MarkdownDescription(ctx context.Context) string {
+	return m.Description(ctx)
+}
+
+func (m unknownWhenNotShared) PlanModifyString(ctx context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
+	if !req.ConfigValue.IsNull() || req.State.Raw.IsNull() {
+		return
+	}
+	var share types.Bool
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root(m.shareKey), &share)...)
+	if !share.IsNull() && !share.IsUnknown() && !share.ValueBool() && !req.StateValue.IsNull() {
+		resp.PlanValue = types.StringUnknown()
+	}
+}
+
+func (m *scheduledReportResourceModel) clearConfigOnlyIDs(config *scheduledReportResourceModel) {
+	configured := config.destinations()
+	for i, d := range m.destinations() {
+		if configured[i].id.IsNull() {
+			*d.id = types.StringNull()
+		}
+	}
+}
+
+func (r *scheduledReportResource) fillUnknownDestinationIDs(m *scheduledReportResourceModel, instance *api_client.ScheduledReport, diags *diag.Diagnostics) {
+	unknown := false
+	for _, d := range m.destinations() {
+		unknown = unknown || d.id.IsUnknown()
+	}
+	if !unknown {
+		return
+	}
+	if len(instance.ExternalServiceConfigs) > 0 {
+		services, err := r.apiClient.ListExternalServiceConfigServices()
+		if err != nil {
+			diags.AddError("Error reading scheduled report", err.Error())
+			return
+		}
+		instance.AssignDestinationConfigs(services)
+	}
+	for _, d := range m.destinations() {
+		if d.id.IsUnknown() {
+			if id := instance.DestinationConfigID(d.service); id != "" {
+				*d.id = types.StringValue(id)
+			} else {
+				*d.id = types.StringNull()
+			}
+		}
+	}
 }

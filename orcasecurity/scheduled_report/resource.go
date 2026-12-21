@@ -504,6 +504,7 @@ func (r *scheduledReportResource) Create(ctx context.Context, req resource.Creat
 
 	plan.ID = types.StringValue(instance.ID)
 	plan.Status = types.StringValue(reportStatusToString(instance.Status))
+	r.fillUnknownDestinationIDs(&plan, instance, &resp.Diagnostics)
 
 	diags = resp.State.Set(ctx, &plan)
 	resp.Diagnostics.Append(diags...)
@@ -617,15 +618,18 @@ func (r *scheduledReportResource) Read(ctx context.Context, req resource.ReadReq
 }
 
 func (r *scheduledReportResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var plan, state scheduledReportResourceModel
+	var plan, state, config scheduledReportResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 	prior, _ := r.buildAPIPayload(ctx, &state)
 
-	payload, jsonErrors := r.buildAPIPayload(ctx, &plan)
+	sent := plan
+	sent.clearConfigOnlyIDs(&config)
+	payload, jsonErrors := r.buildAPIPayload(ctx, &sent)
 	for _, message := range jsonErrors {
 		resp.Diagnostics.AddError("Error updating scheduled report", message)
 	}
@@ -643,9 +647,10 @@ func (r *scheduledReportResource) Update(ctx context.Context, req resource.Updat
 	}
 
 	plan.Status = types.StringValue(reportStatusToString(instance.Status))
+	r.fillUnknownDestinationIDs(&plan, instance, &resp.Diagnostics)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
-	r.verifyDestinationsLinked(&plan, instance, &resp.Diagnostics)
+	r.verifyDestinationsLinked(&sent, instance, &resp.Diagnostics)
 }
 
 func (r *scheduledReportResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

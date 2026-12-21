@@ -193,11 +193,6 @@ func (client *APIClient) ScheduledReportCreateOp(data ScheduledReport) CreateOp[
 }
 
 func (client *APIClient) UpdateScheduledReport(id string, prior, next ScheduledReport) (*ScheduledReport, error) {
-	if unpin := scheduledReportUnpinBody(prior, next); unpin != nil {
-		if _, err := client.Patch(fmt.Sprintf("%s/%s", scheduledReportAPIPath, id), unpin); err != nil {
-			return nil, err
-		}
-	}
 	body, err := scheduledReportBody(&prior, next)
 	if err != nil {
 		return nil, err

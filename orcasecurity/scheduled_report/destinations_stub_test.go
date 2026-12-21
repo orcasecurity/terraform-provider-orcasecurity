@@ -263,24 +263,53 @@ func TestScheduledReportDestinations_NameOnlyUnchanged(t *testing.T) {
 	})
 }
 
-func TestScheduledReportDestinations_SwitchBetweenIDsAndNames(t *testing.T) {
+func TestScheduledReportDestinations_SwitchIDsAndStop(t *testing.T) {
 	stub := newReportStub(t, true)
 	otherID := strings.Replace(idOnlyConfig, s3ConfigID, s3OtherID, 1)
+	idRemoved := reportConfig("  share_to_bucket = true\n")
+	shareOff := reportConfig("  share_to_bucket = false\n")
+	pinnedTo := func(want string) resource.TestCheckFunc {
+		return func(*terraform.State) error {
+			if got := stub.pinned("bucket"); got != want {
+				t.Errorf("destination pinned to %q, want %q", got, want)
+			}
+			return nil
+		}
+	}
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{Config: idOnlyConfig},
 			{Config: otherID, Check: resource.TestCheckResourceAttr(stubAddr, "bucket_id", s3OtherID)},
 			emptyPlanStep(otherID, nil),
-			{Config: nameOnlyCfg, Check: func(*terraform.State) error {
-				if got := stub.pinned("bucket"); got != "" {
-					t.Errorf("destination still pinned to %s", got)
-				}
-				return nil
-			}},
-			emptyPlanStep(nameOnlyCfg, nil),
+			{Config: idRemoved, PlanOnly: true},
+			{Config: idRemoved, Check: pinnedTo(s3OtherID)},
+			{Config: shareOff, Check: resource.ComposeAggregateTestCheckFunc(pinnedTo(""), resource.TestCheckNoResourceAttr(stubAddr, "bucket_id"))},
+			emptyPlanStep(shareOff, nil),
 			{Config: idOnlyConfig, Check: resource.TestCheckResourceAttr(stubAddr, "bucket_id", s3ConfigID)},
 			emptyPlanStep(idOnlyConfig, nil),
+		},
+	})
+}
+
+func TestScheduledReportDestinations_NameOnlyReportWithServerLinkedID(t *testing.T) {
+	stub := newReportStub(t, true)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: nameOnlyCfg, Check: resource.TestCheckNoResourceAttr(stubAddr, "bucket_id")},
+			{PreConfig: func() { stub.mu.Lock(); stub.linked["bucket"] = s3ConfigID; stub.mu.Unlock() }, Config: nameOnlyCfg, PlanOnly: true},
+			{Config: strings.Replace(nameOnlyCfg, "stub-report", "stub-report-2", 1), Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(stubAddr, "bucket_id", s3ConfigID),
+				func(*terraform.State) error {
+					w := stub.writeBodies()
+					if _, ok := w[len(w)-1]["external_service_configs"]; ok {
+						t.Errorf("update sent an id the config does not set: %v", w[len(w)-1])
+					}
+					return nil
+				},
+			)},
+			emptyPlanStep(strings.Replace(nameOnlyCfg, "stub-report", "stub-report-2", 1), nil),
 		},
 	})
 }
