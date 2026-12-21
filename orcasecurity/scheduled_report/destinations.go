@@ -48,7 +48,7 @@ func (m *scheduledReportResourceModel) destinations() []destination {
 	}
 }
 
-func destinationIDAttribute(nameKey, shareKey, service string, example string) schema.StringAttribute {
+func destinationIDAttribute(nameKey, shareKey, service, example string) schema.StringAttribute {
 	return schema.StringAttribute{
 		Description: fmt.Sprintf("ID of the connected %s integration template to deliver to. "+
 			"Use it instead of `%s` to keep the destination stable when the template is renamed in Orca. "+
