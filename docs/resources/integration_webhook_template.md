@@ -170,7 +170,9 @@ no API key, leave `api_key` unset.
 the provider keeps the URL from state and the plan shows no change. Import has
 no prior value, so the masked URL (containing `__orca_secret_set__`) is stored
 instead. Keep the real URL in your configuration: the first plan shows
-`webhook_url` changing to it, and `terraform apply` sends it to Orca.
+`webhook_url` changing to it, and `terraform apply` sends it to Orca. Because Orca masks the URL path, a path
+change made outside Terraform (for example in the Orca UI) does not show as
+drift; a host change does.
 
 **Secret headers after import.** Secret custom headers are imported as the
 placeholder `__orca_secret_set__`, not as their real value. Keep the real value
