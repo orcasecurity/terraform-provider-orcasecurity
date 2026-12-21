@@ -113,8 +113,6 @@ func NewWebhookResource() resource.Resource {
 	})
 }
 
-// webhookURLFromAPI keeps the prior URL when the API masks it, so a masked echo is not drift.
-// With no prior value (import) the masked URL is stored as-is.
 func webhookURLFromAPI(apiURL string, prior types.String) types.String {
 	if strings.Contains(apiURL, api_client.WebhookSecretSetMarker) && !prior.IsNull() && !prior.IsUnknown() {
 		return prior
