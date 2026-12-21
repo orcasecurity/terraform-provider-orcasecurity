@@ -108,15 +108,19 @@ type scheduledReportResourceModel struct {
 
 	ShareToBucket types.Bool   `tfsdk:"share_to_bucket"`
 	Bucket        types.String `tfsdk:"bucket"`
+	BucketID      types.String `tfsdk:"bucket_id"`
 
-	ShareToAzureBlob   types.Bool   `tfsdk:"share_to_azure_blob"`
-	AzureBlobContainer types.String `tfsdk:"azure_blob_container"`
+	ShareToAzureBlob     types.Bool   `tfsdk:"share_to_azure_blob"`
+	AzureBlobContainer   types.String `tfsdk:"azure_blob_container"`
+	AzureBlobContainerID types.String `tfsdk:"azure_blob_container_id"`
 
-	ShareToGoogleCloudStorage  types.Bool   `tfsdk:"share_to_google_cloud_storage"`
-	GoogleCloudStorageTemplate types.String `tfsdk:"google_cloud_storage_template"`
+	ShareToGoogleCloudStorage    types.Bool   `tfsdk:"share_to_google_cloud_storage"`
+	GoogleCloudStorageTemplate   types.String `tfsdk:"google_cloud_storage_template"`
+	GoogleCloudStorageTemplateID types.String `tfsdk:"google_cloud_storage_template_id"`
 
-	ShareToSnowflake  types.Bool   `tfsdk:"share_to_snowflake"`
-	SnowflakeTemplate types.String `tfsdk:"snowflake_template"`
+	ShareToSnowflake    types.Bool   `tfsdk:"share_to_snowflake"`
+	SnowflakeTemplate   types.String `tfsdk:"snowflake_template"`
+	SnowflakeTemplateID types.String `tfsdk:"snowflake_template_id"`
 }
 
 func NewScheduledReportResource() resource.Resource {
@@ -286,7 +290,7 @@ func (r *scheduledReportResource) Schema(ctx context.Context, req resource.Schem
 				Default:     booldefault.StaticBool(false),
 			},
 			"bucket": schema.StringAttribute{
-				Description: "Name of the connected S3 bucket template. Required when `share_to_bucket` is `true`.",
+				Description: "Name of the connected S3 bucket template. Required when `share_to_bucket` is `true` unless `bucket_id` is set; the ID takes precedence and this name is then not sent. A template renamed in Orca needs the name updated here: prefer `bucket_id`.",
 				Optional:    true,
 			},
 			"share_to_azure_blob": schema.BoolAttribute{
@@ -296,7 +300,7 @@ func (r *scheduledReportResource) Schema(ctx context.Context, req resource.Schem
 				Default:     booldefault.StaticBool(false),
 			},
 			"azure_blob_container": schema.StringAttribute{
-				Description: "Name of the connected Azure Blob Storage container. Required when `share_to_azure_blob` is `true`.",
+				Description: "Name of the connected Azure Blob Storage container. Required when `share_to_azure_blob` is `true` unless `azure_blob_container_id` is set; the ID takes precedence and this name is then not sent. A template renamed in Orca needs the name updated here: prefer `azure_blob_container_id`.",
 				Optional:    true,
 			},
 			"share_to_google_cloud_storage": schema.BoolAttribute{
@@ -306,7 +310,7 @@ func (r *scheduledReportResource) Schema(ctx context.Context, req resource.Schem
 				Default:     booldefault.StaticBool(false),
 			},
 			"google_cloud_storage_template": schema.StringAttribute{
-				Description: "Name of the connected Google Cloud Storage template. Required when `share_to_google_cloud_storage` is `true`.",
+				Description: "Name of the connected Google Cloud Storage template. Required when `share_to_google_cloud_storage` is `true` unless `google_cloud_storage_template_id` is set; the ID takes precedence and this name is then not sent. A template renamed in Orca needs the name updated here: prefer `google_cloud_storage_template_id`.",
 				Optional:    true,
 			},
 			"share_to_snowflake": schema.BoolAttribute{
@@ -316,10 +320,13 @@ func (r *scheduledReportResource) Schema(ctx context.Context, req resource.Schem
 				Default:     booldefault.StaticBool(false),
 			},
 			"snowflake_template": schema.StringAttribute{
-				Description: "Name of the connected Snowflake template. Required when `share_to_snowflake` is `true`.",
+				Description: "Name of the connected Snowflake template. Required when `share_to_snowflake` is `true` unless `snowflake_template_id` is set; the ID takes precedence and this name is then not sent. A template renamed in Orca needs the name updated here: prefer `snowflake_template_id`.",
 				Optional:    true,
 			},
 		},
+	}
+	for name, attribute := range destinationIDAttributes() {
+		resp.Schema.Attributes[name] = attribute
 	}
 }
 
@@ -443,17 +450,21 @@ func (r *scheduledReportResource) buildAPIPayload(ctx context.Context, plan *sch
 
 		ShareToSlack: plan.ShareToSlack.ValueBool(),
 
-		ShareToBucket: plan.ShareToBucket.ValueBool(),
-		Bucket:        plan.Bucket.ValueString(),
+		ShareToBucket:  plan.ShareToBucket.ValueBool(),
+		Bucket:         plan.Bucket.ValueString(),
+		BucketConfigID: plan.BucketID.ValueString(),
 
-		ShareToAzureBlob:   plan.ShareToAzureBlob.ValueBool(),
-		AzureBlobContainer: plan.AzureBlobContainer.ValueString(),
+		ShareToAzureBlob:           plan.ShareToAzureBlob.ValueBool(),
+		AzureBlobContainer:         plan.AzureBlobContainer.ValueString(),
+		AzureBlobContainerConfigID: plan.AzureBlobContainerID.ValueString(),
 
 		ShareToGoogleCloudStorage:  plan.ShareToGoogleCloudStorage.ValueBool(),
 		GoogleCloudStorageTemplate: plan.GoogleCloudStorageTemplate.ValueString(),
+		GoogleCloudStorageConfigID: plan.GoogleCloudStorageTemplateID.ValueString(),
 
 		ShareToSnowflake:  plan.ShareToSnowflake.ValueBool(),
 		SnowflakeTemplate: plan.SnowflakeTemplate.ValueString(),
+		SnowflakeConfigID: plan.SnowflakeTemplateID.ValueString(),
 	}
 
 	if plan.SlackChannel != nil {
@@ -496,6 +507,7 @@ func (r *scheduledReportResource) Create(ctx context.Context, req resource.Creat
 
 	diags = resp.State.Set(ctx, &plan)
 	resp.Diagnostics.Append(diags...)
+	r.verifyDestinationsLinked(&plan, instance, &resp.Diagnostics)
 }
 
 func (r *scheduledReportResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -521,6 +533,7 @@ func (r *scheduledReportResource) Read(ctx context.Context, req resource.ReadReq
 		return
 	}
 
+	priorNames := state.destinationNames()
 	state.Name = types.StringValue(instance.Name)
 	state.Type = types.StringValue(instance.Type)
 	state.Format = types.StringValue(instance.Format)
@@ -589,6 +602,16 @@ func (r *scheduledReportResource) Read(ctx context.Context, req resource.ReadReq
 	state.ShareToSnowflake = types.BoolValue(instance.ShareToSnowflake)
 	state.SnowflakeTemplate = stringOrNull(instance.SnowflakeTemplate, state.SnowflakeTemplate)
 
+	if len(instance.ExternalServiceConfigs) > 0 {
+		services, lookupErr := r.apiClient.ListExternalServiceConfigServices()
+		if lookupErr != nil {
+			resp.Diagnostics.AddError("Error reading scheduled report", lookupErr.Error())
+			return
+		}
+		instance.AssignDestinationConfigs(services)
+	}
+	state.applyDestinationConfigs(instance, priorNames)
+
 	diags = resp.State.Set(ctx, &state)
 	resp.Diagnostics.Append(diags...)
 }
@@ -622,6 +645,7 @@ func (r *scheduledReportResource) Update(ctx context.Context, req resource.Updat
 	plan.Status = types.StringValue(reportStatusToString(instance.Status))
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	r.verifyDestinationsLinked(&plan, instance, &resp.Diagnostics)
 }
 
 func (r *scheduledReportResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

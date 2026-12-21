@@ -35,6 +35,15 @@ func (r ScheduledReport) DestinationConfigIDs() []string {
 	return ids
 }
 
+func (r ScheduledReport) DestinationConfigID(service string) string {
+	for _, d := range scheduledReportDestinations {
+		if d.service == service {
+			return *d.configID(&r)
+		}
+	}
+	return ""
+}
+
 // Configs of other services, or missing from the lookup, are ignored.
 func (r *ScheduledReport) AssignDestinationConfigs(serviceByConfigID map[string]string) {
 	for _, d := range scheduledReportDestinations {

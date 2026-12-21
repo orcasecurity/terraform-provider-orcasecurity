@@ -88,3 +88,27 @@ resource "orcasecurity_scheduled_report" "daily_assets" {
   share_to_bucket = true
   bucket          = "my-connected-bucket-template"
 }
+
+# daily export uploaded to an S3 bucket integration referenced by ID, so the report keeps working
+# (and shows no diff) when the template is renamed in Orca
+resource "orcasecurity_integration_s3_bucket" "reports" {
+  template_name = "reports-bucket"
+  arn_or_url    = "arn:aws:s3:::my-orca-reports"
+}
+
+resource "orcasecurity_scheduled_report" "daily_alerts_to_s3" {
+  name              = "Daily alerts export to S3"
+  type              = "alerts_svl"
+  format            = "csv"
+  recurrence        = "daily"
+  first_report_date = "2026-07-01T00:00:00Z"
+  export_time       = "01:00:00"
+
+  sonar_query = jsonencode({
+    models = ["Alert"]
+    type   = "object_set"
+  })
+
+  share_to_bucket = true
+  bucket_id       = orcasecurity_integration_s3_bucket.reports.id
+}
