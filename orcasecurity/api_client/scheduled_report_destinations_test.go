@@ -50,14 +50,7 @@ func TestScheduledReportBody_Destinations(t *testing.T) {
 		ShareToSnowflake: true, SnowflakeConfigID: testSnowConfigID,
 	}
 
-	cases := []struct {
-		name      string
-		prior     *ScheduledReport
-		next      ScheduledReport
-		wantIDs   []string
-		wantName  bool
-		wantClear bool
-	}{
+	cases := []destinationBodyCase{
 		{"create with id", nil, idOnly, []string{testS3ConfigID}, false, false},
 		{"create with id and name omits the name", nil, idAndName, []string{testS3ConfigID}, false, false},
 		{"create name only has no list", nil, nameOnly, nil, true, false},
@@ -71,22 +64,33 @@ func TestScheduledReportBody_Destinations(t *testing.T) {
 		{"update id removed from id and name clears the old name", &idAndName, ScheduledReport{ShareToBucket: true}, nil, false, true},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			body := bodyOf(t, tc.prior, tc.next)
-			if got := configIDsIn(t, body); !reflect.DeepEqual(got, tc.wantIDs) {
-				t.Errorf("external_service_configs = %v, want %v", got, tc.wantIDs)
-			}
-			name, hasName := body["bucket"]
-			if hasName != (tc.wantName || tc.wantClear) {
-				t.Errorf("bucket present = %v (%s), want %v", hasName, name, tc.wantName || tc.wantClear)
-			}
-			if tc.wantClear && string(name) != `""` {
-				t.Errorf("bucket = %s, want an explicit clear", name)
-			}
-			if tc.wantName && string(name) == `""` {
-				t.Errorf("bucket was cleared")
-			}
-		})
+		t.Run(tc.name, tc.assert)
+	}
+}
+
+type destinationBodyCase struct {
+	name      string
+	prior     *ScheduledReport
+	next      ScheduledReport
+	wantIDs   []string
+	wantName  bool
+	wantClear bool
+}
+
+func (tc destinationBodyCase) assert(t *testing.T) {
+	body := bodyOf(t, tc.prior, tc.next)
+	if got := configIDsIn(t, body); !reflect.DeepEqual(got, tc.wantIDs) {
+		t.Errorf("external_service_configs = %v, want %v", got, tc.wantIDs)
+	}
+	name, hasName := body["bucket"]
+	if hasName != (tc.wantName || tc.wantClear) {
+		t.Errorf("bucket present = %v (%s), want %v", hasName, name, tc.wantName || tc.wantClear)
+	}
+	if tc.wantClear && string(name) != `""` {
+		t.Errorf("bucket = %s, want an explicit clear", name)
+	}
+	if tc.wantName && string(name) == `""` {
+		t.Errorf("bucket was cleared")
 	}
 }
 

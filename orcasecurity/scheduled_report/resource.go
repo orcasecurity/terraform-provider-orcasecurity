@@ -371,7 +371,7 @@ func refreshJSONAttribute(state types.String, apiValue map[string]interface{}, d
 	}
 	encoded, err := json.Marshal(apiValue)
 	if err != nil {
-		diagnostics.AddError("Error reading scheduled report", "Could not encode API value as JSON: "+err.Error())
+		diagnostics.AddError(readErrorSummary, "Could not encode API value as JSON: "+err.Error())
 		return state
 	}
 	return types.StringValue(string(encoded))
@@ -522,7 +522,7 @@ func (r *scheduledReportResource) Read(ctx context.Context, req resource.ReadReq
 	instance, err := r.apiClient.GetScheduledReport(state.ID.ValueString())
 	if err != nil {
 		resp.Diagnostics.AddError(
-			"Error reading scheduled report",
+			readErrorSummary,
 			fmt.Sprintf("Could not read scheduled report ID %s: %s", state.ID.ValueString(), err.Error()),
 		)
 		return
@@ -606,7 +606,7 @@ func (r *scheduledReportResource) Read(ctx context.Context, req resource.ReadReq
 	if len(instance.ExternalServiceConfigs) > 0 {
 		services, lookupErr := r.apiClient.ListExternalServiceConfigServices()
 		if lookupErr != nil {
-			resp.Diagnostics.AddError("Error reading scheduled report", lookupErr.Error())
+			resp.Diagnostics.AddError(readErrorSummary, lookupErr.Error())
 			return
 		}
 		instance.AssignDestinationConfigs(services)

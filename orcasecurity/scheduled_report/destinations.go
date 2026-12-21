@@ -21,6 +21,11 @@ import (
 
 var _ resource.ResourceWithValidateConfig = &scheduledReportResource{}
 
+const (
+	idNotExposed     = "No resource or data source of this provider exposes the ID; copy it from the integration in Orca."
+	readErrorSummary = "Error reading scheduled report"
+)
+
 var uuidRegex = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 type destination struct {
@@ -69,11 +74,11 @@ func destinationIDAttributes() map[string]schema.Attribute {
 		"bucket_id": destinationIDAttribute("bucket", "share_to_bucket", "S3 bucket",
 			"The ID is the `id` attribute of the `orcasecurity_integration_s3_bucket` resource."),
 		"azure_blob_container_id": destinationIDAttribute("azure_blob_container", "share_to_azure_blob", "Azure Blob Storage",
-			"No resource or data source of this provider exposes the ID; copy it from the integration in Orca."),
+			idNotExposed),
 		"google_cloud_storage_template_id": destinationIDAttribute("google_cloud_storage_template", "share_to_google_cloud_storage", "Google Cloud Storage",
-			"No resource or data source of this provider exposes the ID; copy it from the integration in Orca."),
+			idNotExposed),
 		"snowflake_template_id": destinationIDAttribute("snowflake_template", "share_to_snowflake", "Snowflake",
-			"No resource or data source of this provider exposes the ID; copy it from the integration in Orca."),
+			idNotExposed),
 	}
 }
 
@@ -184,7 +189,7 @@ func (r *scheduledReportResource) fillUnknownDestinationIDs(m *scheduledReportRe
 	if len(instance.ExternalServiceConfigs) > 0 {
 		services, err := r.apiClient.ListExternalServiceConfigServices()
 		if err != nil {
-			diags.AddError("Error reading scheduled report", err.Error())
+			diags.AddError(readErrorSummary, err.Error())
 			return
 		}
 		instance.AssignDestinationConfigs(services)
