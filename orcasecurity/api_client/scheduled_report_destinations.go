@@ -73,9 +73,16 @@ func MissingConfigIDs(requested, returned []string) []string {
 
 func applyScheduledReportDestinations(body map[string]json.RawMessage, prior *ScheduledReport, next ScheduledReport) error {
 	delete(body, "external_service_configs")
+	var held map[string]json.RawMessage
+	if prior != nil {
+		var err error
+		if held, err = scheduledReportFields(*prior); err != nil {
+			return err
+		}
+	}
 	for _, d := range scheduledReportDestinations {
 		linked := *d.configID(&next) != ""
-		if prior != nil && *d.configID(prior) != "" && isScheduledReportZero(body[d.nameField]) {
+		if prior != nil && *d.configID(prior) != "" && (isScheduledReportZero(body[d.nameField]) || string(body[d.nameField]) == string(held[d.nameField])) {
 			linked = true
 		}
 		if linked {

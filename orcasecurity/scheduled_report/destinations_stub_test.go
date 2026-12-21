@@ -425,3 +425,28 @@ func TestScheduledReportDestinations_NameChangeOnLinkedReportRefreshesID(t *test
 		},
 	})
 }
+
+func TestScheduledReportDestinations_RemovingIDKeepsLinkWithStaleName(t *testing.T) {
+	stub := newReportStub(t, true)
+	renamedReport := strings.Replace(nameOnlyCfg, "stub-report", "stub-report-2", 1)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: orcasecurity.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: idNameConfig},
+			{PreConfig: func() { stub.rename(s3ConfigID, "tpl-renamed") }, Config: renamedReport, Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(stubAddr, "bucket_id", s3ConfigID),
+				func(*terraform.State) error {
+					w := stub.writeBodies()
+					if v, ok := w[len(w)-1]["bucket"]; ok {
+						t.Errorf("a stale name was sent for a linked destination: %v", v)
+					}
+					if got := stub.pinned("bucket"); got != s3ConfigID {
+						t.Errorf("link lost: %q", got)
+					}
+					return nil
+				},
+			)},
+			emptyPlanStep(renamedReport, nil),
+		},
+	})
+}

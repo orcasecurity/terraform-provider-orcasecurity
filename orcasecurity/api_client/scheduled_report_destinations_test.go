@@ -63,6 +63,8 @@ func TestScheduledReportBody_Destinations(t *testing.T) {
 		{"update id removed for a name sends the name", &idOnly, nameOnly, nil, true, false},
 		{"update with name and id lines deleted never clears the name", &idAndName, ScheduledReport{ShareToBucket: true}, nil, false, false},
 		{"update with the id held in state never clears the name", &idOnly, ScheduledReport{ShareToBucket: true}, nil, false, false},
+		{"update with the id removed and the same name kept sends no name", &idAndName, nameOf(idAndName), nil, false, false},
+		{"update with the id removed and the name changed sends the new name", &idAndName, ScheduledReport{ShareToBucket: true, Bucket: "other"}, nil, true, false},
 		{"update name only to nothing clears the name", &nameOnly, ScheduledReport{ShareToBucket: true}, nil, false, true},
 	}
 	for _, tc := range cases {
@@ -94,6 +96,10 @@ func (tc destinationBodyCase) assert(t *testing.T) {
 	if tc.wantName && string(name) == `""` {
 		t.Errorf("bucket was cleared")
 	}
+}
+
+func nameOf(r ScheduledReport) ScheduledReport {
+	return ScheduledReport{ShareToBucket: true, Bucket: r.Bucket}
 }
 
 func TestScheduledReportBody_AddNameAndAddIDTogether(t *testing.T) {
