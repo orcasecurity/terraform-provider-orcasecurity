@@ -114,7 +114,12 @@ func NewWebhookResource() resource.Resource {
 }
 
 func webhookURLFromAPI(apiURL string, prior types.String) types.String {
-	if strings.Contains(apiURL, api_client.WebhookSecretSetMarker) && !prior.IsNull() && !prior.IsUnknown() {
+	prefix, suffix, masked := strings.Cut(apiURL, api_client.WebhookSecretSetMarker)
+	if !masked || prior.IsNull() || prior.IsUnknown() {
+		return types.StringValue(apiURL)
+	}
+	p := prior.ValueString()
+	if len(p) >= len(prefix)+len(suffix) && strings.HasPrefix(p, prefix) && strings.HasSuffix(p, suffix) {
 		return prior
 	}
 	return types.StringValue(apiURL)

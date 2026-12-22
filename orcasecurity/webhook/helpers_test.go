@@ -305,7 +305,12 @@ func TestExtractFull_MaskedWebhookURL(t *testing.T) {
 		apiURL   string
 		expected string
 	}{
-		{"masked with prior state keeps prior", types.StringValue("https://api.example.com/real-secret"), masked, "https://api.example.com/real-secret"},
+		{"masked same host keeps prior", types.StringValue("https://api.example.com/real-secret"), masked, "https://api.example.com/real-secret"},
+		{"masked changed host stores masked", types.StringValue("https://old.example.com/real-secret"), masked, masked},
+		{"masked changed scheme stores masked", types.StringValue("http://api.example.com/real-secret"), masked, masked},
+		{"masked changed port stores masked", types.StringValue("https://api.example.com:8443/real-secret"), masked, masked},
+		{"prior without path stores masked", types.StringValue("https://api.example.com"), masked, masked},
+		{"host prefix trick stores masked", types.StringValue("https://api.example.com.evil/x"), masked, masked},
 		{"masked without prior state stores masked", types.StringNull(), masked, masked},
 		{"masked with unknown prior stores masked", types.StringUnknown(), masked, masked},
 		{"unmasked API value wins", types.StringValue("https://old.example.com"), "https://new.example.com", "https://new.example.com"},
