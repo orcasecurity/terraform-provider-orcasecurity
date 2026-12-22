@@ -313,6 +313,10 @@ func TestExtractFull_MaskedWebhookURL(t *testing.T) {
 		{"host prefix trick stores masked", types.StringValue("https://api.example.com.evil/x"), masked, masked},
 		{"masked without prior state stores masked", types.StringNull(), masked, masked},
 		{"masked with unknown prior stores masked", types.StringUnknown(), masked, masked},
+		{"masked path tail keeps prior", types.StringValue("https://h.example.com/hooks/abc"), "https://h.example.com/hooks/" + api_client.WebhookSecretSetMarker, "https://h.example.com/hooks/abc"},
+		{"masked path tail changed visible path stores masked", types.StringValue("https://h.example.com/other/abc"), "https://h.example.com/hooks/" + api_client.WebhookSecretSetMarker, "https://h.example.com/hooks/" + api_client.WebhookSecretSetMarker},
+		{"masked middle segment keeps prior", types.StringValue("https://h.example.com/abc/v1"), "https://h.example.com/" + api_client.WebhookSecretSetMarker + "/v1", "https://h.example.com/abc/v1"},
+		{"masked middle segment changed suffix stores masked", types.StringValue("https://h.example.com/abc/v2"), "https://h.example.com/" + api_client.WebhookSecretSetMarker + "/v1", "https://h.example.com/" + api_client.WebhookSecretSetMarker + "/v1"},
 		{"unmasked API value wins", types.StringValue("https://old.example.com"), "https://new.example.com", "https://new.example.com"},
 	}
 	for _, tc := range cases {
