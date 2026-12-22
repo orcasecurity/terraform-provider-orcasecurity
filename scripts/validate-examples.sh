@@ -10,6 +10,8 @@ cd "$repo_root"
 SKIP=(
   examples
   examples/provider
+  # An import block needs its target resource to exist, which is the point of the guide step.
+  examples/guides/migrate_automation_to_workflow/import_block
 )
 
 work="$(mktemp -d)"
@@ -40,9 +42,10 @@ for dir in $(find examples -name '*.tf' -exec dirname {} \; | sort -u); do
   done
   $skip && continue
 
-  # Only shift-left examples; others need cross-directory refs.
+  # Only shift-left and workflow examples; others need cross-directory refs.
   case "$dir" in
   *shift_left*) ;;
+  examples/resources/workflow/* | examples/data-sources/orcasecurity_workflow* | examples/actions/* | examples/guides/*) ;;
   *) continue ;;
   esac
 

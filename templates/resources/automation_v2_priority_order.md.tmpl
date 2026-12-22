@@ -7,6 +7,8 @@ description: |-
 
 # orcasecurity_automation_v2_priority_order (Resource)
 
+~> **Deprecated.** Automations are deprecated in Orca on 2027-03-31 and replaced by workflows. See the [migration guide](../guides/migrate_automation_to_workflow).
+
 Bulk, deterministic ownership of the **top N** automation evaluation-order positions (`priority`
 1..N), where N is the number of IDs listed in `automation_ids`. Every apply asserts each listed
 automation's priority to its list position: the first entry gets priority 1, the second gets

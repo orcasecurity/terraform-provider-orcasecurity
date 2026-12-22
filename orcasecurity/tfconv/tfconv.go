@@ -4,6 +4,7 @@ package tfconv
 
 import (
 	"context"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -172,4 +173,24 @@ func Int64FromAPIPtr(v *int64) types.Int64 {
 		return types.Int64Null()
 	}
 	return types.Int64Value(*v)
+}
+
+// NormalizeEndTime returns the end_time value to store in state. The server
+// reformats end_time into the organization's UTC offset (e.g. "...Z" comes
+// back as "...+03:00"), so when the two strings denote the same instant the
+// configured/prior value is kept — end_time is Optional (non-Computed) and
+// must match the planned value after apply.
+func NormalizeEndTime(current types.String, serverValue string) types.String {
+	if serverValue == "" {
+		return types.StringNull()
+	}
+	if current.IsNull() || current.IsUnknown() {
+		return types.StringValue(serverValue)
+	}
+	prior, priorErr := time.Parse(time.RFC3339, current.ValueString())
+	remote, remoteErr := time.Parse(time.RFC3339, serverValue)
+	if priorErr == nil && remoteErr == nil && prior.Equal(remote) {
+		return current
+	}
+	return types.StringValue(serverValue)
 }

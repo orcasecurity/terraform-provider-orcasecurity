@@ -64,6 +64,9 @@ func init() {
 		idNameCase("automation_v2", "/api/automations", stubTag, func(c *api_client.APIClient) runner {
 			return runOp(c.AutomationV2CreateOp(api_client.AutomationV2{Name: stubTag}, true))
 		}),
+		idNameCase("workflow", "/api/workflows", stubTag, func(c *api_client.APIClient) runner {
+			return runOp(c.WorkflowCreateOp(api_client.Workflow{Name: stubTag}, true))
+		}),
 		idNameCase("scheduled_report", "/api/reporting/scheduled_reports", "tf:recovery", func(c *api_client.APIClient) runner {
 			return runOp(c.ScheduledReportCreateOp(api_client.ScheduledReport{Name: "tf/recovery"}))
 		}),
