@@ -188,6 +188,40 @@ func TestConvertAutomationsActionInvokedWithTerraform(t *testing.T) {
 	}
 }
 
+func TestConvertAutomationsAgainAfterWorkflowIsDeleted(t *testing.T) {
+	stub := testutils.StartWorkflowStub(t)
+	client, err := api_client.NewAPIClient(new(os.Getenv("ORCASECURITY_API_ENDPOINT")), new("stub-token"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	convert := func() *api_client.ConvertAutomationsResult {
+		t.Helper()
+		result, err := client.ConvertAutomationsToWorkflows([]string{okID1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	first := convert().Converted[0].Workflow.ID
+	if again := convert(); len(again.Converted) != 0 || again.Failed[0].WorkflowID != first {
+		t.Fatalf("a re-run must report workflow %s and create nothing: %+v", first, again)
+	}
+	if err := client.DeleteWorkflow(first); err != nil {
+		t.Fatal(err)
+	}
+	result := convert()
+	if len(result.Converted) != 1 || result.Converted[0].Workflow.ID == first {
+		t.Fatalf("a re-run after the delete must create a new workflow: %+v", result)
+	}
+	created, err := client.GetWorkflow(result.Converted[0].Workflow.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Status != "disabled" || stub.Count() != 1 {
+		t.Errorf("status = %q, workflows = %d, want one disabled workflow", created.Status, stub.Count())
+	}
+}
+
 func TestConvertAutomationsActionRejectsInvalidConfigAtPlanTime(t *testing.T) {
 	testutils.StartWorkflowStub(t)
 	cli := newTerraformCLI(t)
