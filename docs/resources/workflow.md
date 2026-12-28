@@ -9,7 +9,7 @@ description: |-
 
 Provides a workflow, which replaces automations. A workflow runs a graph of steps on every alert matching its trigger query.
 
-Workflows replace automations, which are deprecated in Orca on 2027-03-31. To move existing automations, follow the [migration guide](../guides/migrate_automation_to_workflow).
+Workflows replace automations, which are deprecated in Orca on 2027-03-31. To move existing automations, follow the [migration guide](../guides/migrate_automation_to_workflow). In FedRAMP environments workflows are not available yet: keep using automations, which stay supported there until workflows become available.
 
 ## Example Usage
 

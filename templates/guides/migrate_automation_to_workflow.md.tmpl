@@ -2,12 +2,14 @@
 page_title: "Migrate automations to workflows"
 subcategory: ""
 description: |-
-  Move orcasecurity_automation_v2 resources to orcasecurity_workflow before automations are deprecated on 2027-03-31.
+  Move orcasecurity_automation_v2 resources to orcasecurity_workflow before automations are deprecated on 2027-03-31. Does not apply to FedRAMP yet.
 ---
 
 # Migrate automations to workflows
 
-Workflows replace automations in Orca. New automation rules can no longer be created in the Orca UI, and automations are deprecated for all customers on 2027-03-31. `orcasecurity_automation_v2` keeps working until then but is deprecated; use [`orcasecurity_workflow`](../resources/workflow) instead.
+Workflows replace automations in Orca. New automation rules can no longer be created in the Orca UI, and automations are deprecated on 2027-03-31 (except in FedRAMP, see below). `orcasecurity_automation_v2` keeps working until then but is deprecated; use [`orcasecurity_workflow`](../resources/workflow) instead.
+
+~> **FedRAMP: do not migrate yet.** Workflows are not available in FedRAMP environments, and automations stay supported there after 2027-03-31, until workflows become available. Keep using `orcasecurity_automation_v2`, and do not run `orcasecurity_convert_automations`: converting disables the automation, it cannot be enabled again, and the new workflow never runs.
 
 A workflow is a graph of steps. An automation's trigger query and each of its actions become the workflow's `trigger` and a chain of steps that ends in an `end` step.
 
@@ -27,7 +29,9 @@ Follow the steps in this order. Converting disables the automation in Orca, but 
    terraform apply -invoke=action.orcasecurity_convert_automations.convert -var 'automation_ids=["<automation id>"]'
    ```
 
-   For each automation the action reports the ID and name of the new workflow. The automation is disabled, not deleted, and the new workflow carries its trigger, business units and actions. If an automation cannot be converted, the action fails and lists the reason for each one; the others stay converted. Running it again for an automation that was already converted reports "already converted to workflow <id>" and creates nothing (if that workflow was deleted since, importing its ID fails). Alternatively, use the migration option in the Orca UI to convert the automation and note the ID of the new workflow.
+   For each automation the action reports the ID and name of the new workflow. The automation is disabled, not deleted, and the new workflow carries its trigger, business units and actions. If an automation cannot be converted, the action fails and lists the reason for each one; the others stay converted. Running it again for an automation that was already converted reports "already converted to workflow <id>" and creates nothing, as long as that workflow still exists. If the workflow was deleted, running the action again creates a new workflow, which is disabled because the automation is already disabled; set `status = "enabled"` on it after importing. Alternatively, use the migration option in the Orca UI to convert the automation and note the ID of the new workflow.
+
+   Converted workflows are added at the end of the workflow priority order, after all existing workflows. Automations converted in the same run keep their order relative to each other. If the order matters, set `priority` on the workflows after importing them.
 
 2. In one change to your configuration, delete the `resource "orcasecurity_automation_v2"` block (and the `action` block), add a `removed` block so Terraform forgets the automation but leaves it (disabled) in Orca, and add an `import` block for each new workflow:
 

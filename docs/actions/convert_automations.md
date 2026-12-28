@@ -9,11 +9,15 @@ description: |-
 
 Converts automations into workflows. Each automation is disabled and replaced by a new workflow with the same trigger, business units and actions. Automations are converted independently; the action fails if any of them could not be converted, and the ones that were converted stay converted. Run it with `terraform apply -invoke=action.orcasecurity_convert_automations.<name>`.
 
+~> **Do not run this action in FedRAMP environments.** Workflows are not available there yet: converting disables the automation, it cannot be enabled again, and the new workflow never runs. Keep using [`orcasecurity_automation_v2`](../resources/automation_v2), which stays supported in FedRAMP after 2027-03-31, until workflows become available.
+
 Actions need Terraform 1.14 or later. This action changes nothing in Terraform state: it asks Orca to convert each automation into a workflow and reports the ID and name of every new workflow. The converted automations are disabled, not deleted. To bring the new workflows under Terraform management, follow the [migration guide](../guides/migrate_automation_to_workflow).
 
 ~> After converting, remove the `orcasecurity_automation_v2` resource block for the converted automation from your configuration (replace it with a `removed` block). Otherwise the next plan tries to enable the migrated automation again and the apply fails with "Can't enable automation that was migrated to a workflow".
 
-Automations are converted independently. If some cannot be converted (for example an automation with no query, in test mode, or without business units), the action fails and lists each of them with the reason, and the automations that could be converted stay converted. Running the action again for an automation that was already converted reports it as "already converted to workflow <id>", counts it as done and creates nothing, so a re-run after a partial failure or a timeout is safe. If that workflow was deleted after the conversion, importing the reported ID will fail. The request is never retried automatically, because a retry could convert twice.
+Automations are converted independently. If some cannot be converted (for example an automation with no query, in test mode, or without business units), the action fails and lists each of them with the reason, and the automations that could be converted stay converted. Running the action again for an automation that was already converted reports it as "already converted to workflow <id>", counts it as done and creates nothing, so a re-run after a partial failure or a timeout is safe. If that workflow was deleted after the conversion, running the action again creates a new workflow, which is disabled because the automation is already disabled. The request is never retried automatically, because a retry could convert twice.
+
+New workflows are added at the end of the workflow priority order, after all existing workflows. Automations converted in the same run keep their order relative to each other.
 
 ## Example Usage
 
