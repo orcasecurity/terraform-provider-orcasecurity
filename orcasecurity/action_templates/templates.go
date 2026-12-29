@@ -195,5 +195,6 @@ func SnoozeSchema() schema.SingleNestedAttribute {
 const AutomationDeprecationMessage = "Automations are deprecated in Orca on 2027-03-31 and replaced by workflows. " +
 	"Use orcasecurity_workflow instead; see the migration guide at " +
 	"https://registry.terraform.io/providers/orcasecurity/orcasecurity/latest/docs/guides/migrate_automation_to_workflow. " +
-	"FedRAMP: workflows are not available yet and automations stay supported until they are. " +
-	"Keep using automations there and do not run orcasecurity_convert_automations."
+	"FedRAMP: workflows are not available yet and automations stay supported. " +
+	"Keep using automations there and do not run orcasecurity_convert_automations. " +
+	"Before migrating, confirm with Orca support that workflows are available in your environment."

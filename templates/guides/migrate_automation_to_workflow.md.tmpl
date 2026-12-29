@@ -9,7 +9,7 @@ description: |-
 
 Workflows replace automations in Orca. New automation rules can no longer be created in the Orca UI, and automations are deprecated on 2027-03-31 (except in FedRAMP, see below). `orcasecurity_automation_v2` keeps working until then but is deprecated; use [`orcasecurity_workflow`](../resources/workflow) instead.
 
-~> **FedRAMP: do not migrate yet.** Workflows are not available in FedRAMP environments, and automations stay supported there after 2027-03-31, until workflows become available. Keep using `orcasecurity_automation_v2`, and do not run `orcasecurity_convert_automations`: converting disables the automation, it cannot be enabled again, and the new workflow never runs.
+~> **FedRAMP: do not migrate yet.** Workflows are not available in FedRAMP environments yet, and automations stay supported there after 2027-03-31. Keep using `orcasecurity_automation_v2`, and do not run `orcasecurity_convert_automations`: converting disables the automation, it cannot be enabled again, and the new workflow never runs. Before migrating, confirm with Orca support that workflows are available in your environment.
 
 A workflow is a graph of steps. An automation's trigger query and each of its actions become the workflow's `trigger` and a chain of steps that ends in an `end` step.
 

@@ -7,7 +7,7 @@ description: |-
 
 # orcasecurity_automation_v2_priority_order (Resource)
 
-~> **Deprecated.** Automations are deprecated in Orca on 2027-03-31 and replaced by workflows. See the [migration guide](../guides/migrate_automation_to_workflow). In FedRAMP environments workflows are not available yet: keep using automations, which stay supported there until workflows become available.
+~> **Deprecated.** Automations are deprecated in Orca on 2027-03-31 and replaced by workflows. See the [migration guide](../guides/migrate_automation_to_workflow). In FedRAMP environments workflows are not available yet: keep using automations, which stay supported there. Before migrating, confirm with Orca support that workflows are available in your environment.
 
 Bulk, deterministic ownership of the **top N** automation evaluation-order positions (`priority`
 1..N), where N is the number of IDs listed in `automation_ids`. Every apply asserts each listed

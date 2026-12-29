@@ -9,7 +9,7 @@ description: |-
 
 Converts automations into workflows. Each automation is disabled and replaced by a new workflow with the same trigger, business units and actions. Automations are converted independently; the action fails if any of them could not be converted, and the ones that were converted stay converted. Run it with `terraform apply -invoke=action.orcasecurity_convert_automations.<name>`.
 
-~> **Do not run this action in FedRAMP environments.** Workflows are not available there yet: converting disables the automation, it cannot be enabled again, and the new workflow never runs. Keep using [`orcasecurity_automation_v2`](../resources/automation_v2), which stays supported in FedRAMP after 2027-03-31, until workflows become available.
+~> **Do not run this action in FedRAMP environments.** Workflows are not available there yet: converting disables the automation, it cannot be enabled again, and the new workflow never runs. Keep using [`orcasecurity_automation_v2`](../resources/automation_v2), which stays supported in FedRAMP after 2027-03-31. Before migrating, confirm with Orca support that workflows are available in your environment.
 
 Actions need Terraform 1.14 or later. This action changes nothing in Terraform state: it asks Orca to convert each automation into a workflow and reports the ID and name of every new workflow. The converted automations are disabled, not deleted. To bring the new workflows under Terraform management, follow the [migration guide](../guides/migrate_automation_to_workflow).
 
