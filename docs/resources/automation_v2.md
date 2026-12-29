@@ -8,7 +8,7 @@ description: |-
 
 # orcasecurity_automation_v2 (Resource)
 
-~> **Deprecated.** Automations are deprecated in Orca on 2027-03-31 and replaced by workflows. Use [`orcasecurity_workflow`](workflow) instead; see the [migration guide](../guides/migrate_automation_to_workflow).
+~> **Deprecated.** Automations are deprecated in Orca on 2027-03-31 and replaced by workflows. Use [`orcasecurity_workflow`](workflow) instead; see the [migration guide](../guides/migrate_automation_to_workflow). In FedRAMP environments workflows are not available yet: keep using automations, which stay supported there. Before migrating, confirm with Orca support that workflows are available in your environment.
 
 Provides an automation. You can read more about automations [here](https://docs.orcasecurity.io/docs/automations).
 

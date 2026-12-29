@@ -93,7 +93,7 @@ func TestPrioritySchemaIsOptionalNonComputed(t *testing.T) {
 func TestSchemaIsDeprecatedInFavourOfWorkflow(t *testing.T) {
 	resp := &resource.SchemaResponse{}
 	(&automationV2Resource{}).Schema(context.Background(), resource.SchemaRequest{}, resp)
-	for _, want := range []string{"orcasecurity_workflow", "2027-03-31", "guides/migrate_automation_to_workflow"} {
+	for _, want := range []string{"orcasecurity_workflow", "2027-03-31", "guides/migrate_automation_to_workflow", "FedRAMP", "orcasecurity_convert_automations"} {
 		if !strings.Contains(resp.Schema.DeprecationMessage, want) {
 			t.Errorf("deprecation message %q must mention %q", resp.Schema.DeprecationMessage, want)
 		}

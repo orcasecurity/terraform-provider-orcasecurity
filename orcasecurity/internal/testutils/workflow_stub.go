@@ -19,6 +19,7 @@ type WorkflowStub struct {
 	workflows             []map[string]any
 	next                  int
 	converted             map[string]string
+	disabledByMigration   map[string]bool
 	SiemTokenInDefinition bool
 	Requests              []WorkflowRequest
 }
@@ -320,6 +321,11 @@ func (s *WorkflowStub) remove(id string) {
 	for i, wf := range s.workflows {
 		wf["priority"] = i + 1
 	}
+	for automationID, workflowID := range s.converted {
+		if workflowID == id {
+			delete(s.converted, automationID)
+		}
+	}
 }
 
 func (s *WorkflowStub) setPriority(w http.ResponseWriter, id string, body map[string]any) {
@@ -369,6 +375,7 @@ func (s *WorkflowStub) convertAutomations(w http.ResponseWriter, body map[string
 	}
 	if s.converted == nil {
 		s.converted = map[string]string{}
+		s.disabledByMigration = map[string]bool{}
 	}
 	converted, failed := []any{}, []any{}
 	for _, raw := range ids {
@@ -383,6 +390,10 @@ func (s *WorkflowStub) convertAutomations(w http.ResponseWriter, body map[string
 			wf := s.insert(map[string]any{"name": "Converted " + id[len(id)-4:], "definition": map[string]any{"start": "end",
 				"steps": []any{map[string]any{"id": "end", "action": map[string]any{"type": "end"}}}}})
 			s.converted[id] = wf["id"].(string)
+			if s.disabledByMigration[id] {
+				wf["status"] = "disabled"
+			}
+			s.disabledByMigration[id] = true
 			converted = append(converted, map[string]any{"automation_id": id, "workflow": wf})
 		}
 	}
