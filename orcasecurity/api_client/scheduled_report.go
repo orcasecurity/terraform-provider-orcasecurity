@@ -71,6 +71,13 @@ type ScheduledReport struct {
 
 	ShareToSnowflake  bool   `json:"share_to_snowflake"`
 	SnowflakeTemplate string `json:"snowflake_template"`
+
+	ExternalServiceConfigs []string `json:"external_service_configs,omitempty"`
+
+	BucketConfigID             string `json:"-"`
+	AzureBlobContainerConfigID string `json:"-"`
+	GoogleCloudStorageConfigID string `json:"-"`
+	SnowflakeConfigID          string `json:"-"`
 }
 
 func (client *APIClient) DoesScheduledReportExist(id string) (bool, error) {
@@ -141,6 +148,9 @@ func scheduledReportBody(prior *ScheduledReport, next ScheduledReport) (map[stri
 		if isScheduledReportZero(body[field]) && isScheduledReportZero(held[field]) {
 			delete(body, field)
 		}
+	}
+	if err := applyScheduledReportDestinations(body, prior, next); err != nil {
+		return nil, err
 	}
 	return body, nil
 }
